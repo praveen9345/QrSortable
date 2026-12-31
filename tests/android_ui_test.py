@@ -54,7 +54,18 @@ def launch(act):
 def main():
     apk=sys.argv[1]
     adb("shell","svc","wifi","disable"); adb("shell","svc","data","disable")
-    r=adb("install","-r",apk); record("install APK","Success" in r.stdout,r.stdout.strip())
+    ok=False; out=""
+    for attempt in (1,2):
+        try:
+            r=sh("adb","install","-r","-t",apk,timeout=600); out=(r.stdout+r.stderr).strip()
+            ok="Success" in r.stdout
+        except subprocess.TimeoutExpired:
+            out=f"install timeout attempt {attempt}"
+        print(f"install attempt {attempt}: ok={ok} {out[:200]}",flush=True)
+        if ok: break
+        time.sleep(10)
+    r=adb("shell","pm","path",PKG); verified=PKG in r.stdout or "package:" in r.stdout
+    record("install APK",ok and verified,f"{out[:200]} | pm path: {r.stdout.strip()[:200]}")
     adb("shell","pm","grant",PKG,"android.permission.CAMERA")
     r=adb("shell","cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.LAUNCHER",PKG)
     act=r.stdout.strip().splitlines()[-1].strip(); print("ACTIVITY",act)
