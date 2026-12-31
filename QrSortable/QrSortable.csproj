@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<TargetFrameworks>net9.0-android;net9.0-ios</TargetFrameworks>
 		<RootNamespace>QrSortable</RootNamespace>
@@ -286,5 +286,9 @@
 		<MauiXaml Update="Components\UiFunctionality\Notification\Views\DialogRequestView.xaml">
 			<Generator>MSBuild:Compile</Generator>
 		</MauiXaml>
+	</ItemGroup>
+	<ItemGroup>
+		<AssemblyMetadata Include="MollieApiKey" Value="$(MollieApiKey)" />
+		<AssemblyMetadata Include="MollieTestMode" Value="$(MollieTestMode)" />
 	</ItemGroup>
 </Project>
