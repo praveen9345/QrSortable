@@ -1,6 +1,6 @@
 namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 {
-    using Google.Cloud.Firestore;
+    using QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy;
     using QrSortable.Components.CoreFeatures.Cloud.AccessManagement;
     using QrSortable.Components.CoreFeatures.DataManagement.General;
     using QrSortable.Components.CoreFeatures.DataManagement.General.Models;
@@ -520,7 +520,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                         images.Add(bytes);
                         break;
 
-                    case Google.Cloud.Firestore.Blob blob:
+                    case Blob blob:
                         // Try these different approaches for different SDK versions
                         byte[] blobBytes = null;
 
