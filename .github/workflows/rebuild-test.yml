@@ -109,7 +109,7 @@ jobs:
           curl -sI https://qrsortable-test.pages.dev/ | grep -qi 'content-security-policy' && echo 'CSP OK'
       - name: Mollie TEST endpoint status (read-only, no payment, no Firebase)
         run: |
-          out=$(curl -s 'https://script.google.com/macros/s/AKfycbxLXg8sTmTsetYKp9dF98QCKSinQ0HoPUD9kAtXrcO92UlLwdVSzwNQ0tW9_kjzIBme/exec?orderId=NONEXISTENT-CI-TEST')
+          out=$(curl -sL 'https://script.google.com/macros/s/AKfycbxLXg8sTmTsetYKp9dF98QCKSinQ0HoPUD9kAtXrcO92UlLwdVSzwNQ0tW9_kjzIBme/exec?orderId=NONEXISTENT-CI-TEST')
           echo "$out"; echo "$out" | grep -q '"status"'
   android-emulator-test:
     name: Android Emulator Launch Test (API 34)
