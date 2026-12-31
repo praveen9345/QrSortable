@@ -1,0 +1,97 @@
+name: Rebuild Exact Test (Android + iOS)
+# Copied/adapted from MAUI_iOS_Simulator_Build.yml + iOS-ipa-build.yml.
+# TEST ONLY: no store release, no production. Remove before production release if not needed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [rebuild-exact-test]
+permissions:
+  contents: read
+env:
+  DOTNET_VERSION: '9.0.x'
+  PROJECT_PATH: 'QrSortable'
+  CONFIGURATION: 'Debug'
+jobs:
+  smoke-tests:
+    name: Smoke tests + website test site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m unittest discover -s tests -v
+  build-android:
+    name: MAUI Android Build (Debug APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with: {distribution: 'microsoft', java-version: '17'}
+      - name: Install MAUI Android workload
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore || true
+          dotnet workload install maui-android
+      - name: Restore
+        run: dotnet restore QrSortable.csproj
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Build Android (exact same app, debug, unsigned-for-test)
+        run: |
+          dotnet build QrSortable.csproj -f net9.0-android -c ${{ env.CONFIGURATION }} -p:AndroidPackageFormats=apk -p:AndroidKeyStore=false
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify APK
+        run: find ${{ env.PROJECT_PATH }}/bin -name "*.apk" -ls
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-Debug-APK
+          path: ${{ env.PROJECT_PATH }}/bin/**/*.apk
+          if-no-files-found: warn
+  build-ios:
+    name: MAUI iOS Simulator Build
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Xcode
+        run: |
+          ls /Applications | grep Xcode || true
+          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
+          xcodebuild -version
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/Library/Caches/NuGet
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+      - name: Install MAUI workloads
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore
+          dotnet workload install maui-ios
+      - name: Restore
+        run: dotnet restore QrSortable.csproj
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Delete bin and obj
+        run: find . -type d \( -name bin -o -name obj \) -exec rm -rf {} +
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Build iOS app (simulator, no signing)
+        run: |
+          dotnet build QrSortable.csproj -f net9.0-ios -c ${{ env.CONFIGURATION }} -p:RuntimeIdentifier=iossimulator-x64 -p:EnableCodeSigning=false -p:CodesignKey="" -p:CodesignProvision="" -p:CodesignEntitlements="" -p:BuildIpa=false -p:UseInterpreter=true -p:PlatformTarget=x64
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify build output
+        run: find ${{ env.PROJECT_PATH }}/bin -name "*.app" | head -n 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOS-Simulator-App
+          path: ${{ env.PROJECT_PATH }}/bin
+          if-no-files-found: warn
