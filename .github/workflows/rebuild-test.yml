@@ -92,3 +92,97 @@ jobs:
           name: iOS-Simulator-App
           path: ${{ env.PROJECT_PATH }}/bin
           if-no-files-found: warn
+  config-website-checks:
+    name: Config/languages + website + Mollie test endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: App config exact
+        run: |
+          grep -q 'net9.0-android;net9.0-ios' QrSortable/QrSortable.csproj
+          grep -q 'com.danfe.qrsortable' QrSortable/QrSortable.csproj
+          grep -q '<ApplicationDisplayVersion>2.0.1' QrSortable/QrSortable.csproj
+          for f in AppResources.resx AppResources.de.resx AppResources.es.resx AppResources.fr.resx; do test -s "QrSortable/Components/UiFunctionality/Localization/$f" && echo "OK $f"; done
+      - name: Website test endpoints
+        run: |
+          for p in / /articles /checkout /product/business-pack /about /contact /privacy /terms /get-the-app; do code=$(curl -s -o /dev/null -w '%{http_code}' "https://qrsortable-test.pages.dev$p"); echo "$p $code"; test "$code" = 200; done
+          curl -sI https://qrsortable-test.pages.dev/ | grep -qi 'content-security-policy' && echo 'CSP OK'
+      - name: Mollie TEST endpoint status (read-only, no payment, no Firebase)
+        run: |
+          out=$(curl -s 'https://script.google.com/macros/s/AKfycbxLXg8sTmTsetYKp9dF98QCKSinQ0HoPUD9kAtXrcO92UlLwdVSzwNQ0tW9_kjzIBme/exec?orderId=NONEXISTENT-CI-TEST')
+          echo "$out"; echo "$out" | grep -q '"status"'
+  android-emulator-test:
+    name: Android Emulator Launch Test (API 34)
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: Android-Debug-APK, path: apk}
+      - name: Find APK
+        run: find apk -name '*.apk' -ls; echo "APK=$(find apk -name '*.apk' | head -1)" >> $GITHUB_ENV
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Emulator install/launch/screenshots/crash-check (offline, no login, no Firebase writes)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            mkdir -p emu-out
+            adb shell svc wifi disable || true
+            adb shell svc data disable || true
+            adb install -r "$APK" | tee emu-out/install.txt
+            adb shell pm list packages | grep com.danfe.qrsortable
+            adb logcat -c
+            adb shell monkey -p com.danfe.qrsortable -c android.intent.category.LAUNCHER 1
+            sleep 12
+            adb exec-out screencap -p > emu-out/01-launch-onboarding.png
+            adb shell dumpsys window windows | grep -i mCurrentFocus | tee emu-out/focus.txt || true
+            adb shell input swipe 900 1200 200 1200 300; sleep 2
+            adb exec-out screencap -p > emu-out/02-onboarding-swipe.png
+            adb shell input tap 540 2100; sleep 3
+            adb exec-out screencap -p > emu-out/03-after-tap.png
+            adb shell input swipe 540 1800 540 600 300; sleep 2
+            adb exec-out screencap -p > emu-out/04-scroll.png
+            adb shell monkey -p com.danfe.qrsortable --throttle 300 -v 50 > emu-out/monkey.txt 2>&1 || true
+            sleep 3
+            adb exec-out screencap -p > emu-out/05-after-monkey.png
+            adb shell pidof com.danfe.qrsortable | tee emu-out/pid.txt
+            adb logcat -d > emu-out/logcat.txt
+            if grep -E 'FATAL EXCEPTION|Process: com.danfe.qrsortable.*has died' emu-out/logcat.txt; then echo 'CRASH FOUND'; exit 1; else echo 'NO CRASH'; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: Android-Emulator-Screenshots-Logcat, path: emu-out, if-no-files-found: warn}
+  ios-simulator-test:
+    name: iOS Simulator Launch Test
+    needs: build-ios
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {name: iOS-Simulator-App, path: iosbin}
+      - name: Install/launch/screenshot (offline-ish, no login)
+        run: |
+          mkdir -p sim-out
+          APP=$(find iosbin -name '*.app' -type d | head -1); echo "APP=$APP"; test -n "$APP"
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}'); echo "UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl launch "$UDID" com.danfe.qrsortable | tee sim-out/launch.txt
+          sleep 12
+          xcrun simctl io "$UDID" screenshot sim-out/01-launch-onboarding.png
+          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "QrSortable"' > sim-out/simlog.txt 2>&1 || true
+          if grep -qi 'crash\|fatal' sim-out/simlog.txt; then echo 'possible crash in log (review)'; fi
+          xcrun simctl terminate "$UDID" com.danfe.qrsortable || true
+          xcrun simctl launch "$UDID" com.danfe.qrsortable
+          sleep 8
+          xcrun simctl io "$UDID" screenshot sim-out/02-relaunch.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: iOS-Simulator-Screenshots-Log, path: sim-out, if-no-files-found: warn}
