@@ -80,7 +80,12 @@ def main():
         if tap_text(f"select language {lang}",lang):
             time.sleep(5); dismiss_dialogs(); time.sleep(2); dismiss_dialogs()
             shot(f"lang-{code}-home")
-            record(f"home after {lang}",has("Menu") or has("Generator") or has("Find") or has("Menü") or has("Generador") or has("Générateur"))
+            home_ok=False
+            for _ in range(4):
+                dismiss_dialogs()
+                if has("Menu") or has("Generator") or has("Find") or has("Menü") or has("Generador") or has("Générateur"): home_ok=True; break
+                time.sleep(4)
+            record(f"home after {lang}",home_ok)
     # Now English home
     dismiss_dialogs(); shot("home-en")
     record("home search field",has("Find"))
@@ -123,6 +128,8 @@ def main():
             record("feedback offline dialog/screen",has("Connectivity") or has("No Internet") or has("feedback"))
             dismiss_dialogs(); back()
         back()  # close menu if open
+    # Feedback may open external browser: bring app back to foreground
+    launch(act); dismiss_dialogs()
     # Generator flow
     dismiss_dialogs()
     if tap_text("open Generator","Generator",exact=True):
