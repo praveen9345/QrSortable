@@ -56,13 +56,14 @@ jobs:
           if-no-files-found: warn
   build-ios:
     name: MAUI iOS Simulator Build
-    runs-on: macos-latest
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
       - name: Set Xcode
         run: |
           ls /Applications | grep Xcode || true
-          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app; fi
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then echo "Selecting $XCODE"; sudo xcode-select -s "$XCODE"; fi
           xcodebuild -version
       - name: Setup .NET 9
         uses: actions/setup-dotnet@v4
@@ -148,7 +149,7 @@ jobs:
   ios-simulator-test:
     name: iOS Simulator Launch Test
     needs: build-ios
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@v4
