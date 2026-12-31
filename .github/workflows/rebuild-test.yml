@@ -39,10 +39,14 @@ jobs:
           dotnet workload install maui-android
       - name: Build Android (exact same app, debug, unsigned-for-test)
         run: |
-          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c ${{ env.CONFIGURATION }} -p:AndroidPackageFormats=apk -p:AndroidKeyStore=false
+          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c ${{ env.CONFIGURATION }} -p:AndroidPackageFormats=apk -p:AndroidKeyStore=false -p:EmbedAssembliesIntoApk=true
         working-directory: ${{ env.PROJECT_PATH }}
       - name: Verify APK
-        run: find ${{ env.PROJECT_PATH }}/bin -name "*.apk" -ls
+        run: |
+          find ${{ env.PROJECT_PATH }}/bin -name "*.apk" -ls
+          APK=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.apk" | head -1); [ -n "$APK" ] || APK=$(find ${{ env.PROJECT_PATH }}/bin -name "*.apk" | head -1)
+          unzip -l "$APK" | grep -E "assemblies/|\.dll" | head -20
+          unzip -l "$APK" | grep -qE "assemblies/|\.dll" || { echo "FAIL assemblies not embedded (Fast Deployment APK will crash standalone)"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: Android-Debug-APK
@@ -152,7 +156,7 @@ jobs:
           adb shell pkill -INT screenrecord || true; sleep 3; adb pull /sdcard/qrsortable-android.mp4 emu-out/qrsortable-android.mp4 || true; ls -lh emu-out/
           adb logcat -d > emu-out/logcat.txt
           grep -q com.danfe.qrsortable emu-out/focus-final.txt || { echo 'FAIL app not foreground'; grep -iE 'fatal|exception|qrsortable' emu-out/logcat.txt | tail -50; exit 1; }
-          if grep -E 'FATAL EXCEPTION' emu-out/logcat.txt; then echo 'CRASH FOUND'; exit 1; else echo 'NO CRASH, APP FOREGROUND'; fi
+          if grep -E 'FATAL EXCEPTION|Fatal signal|No assemblies found' emu-out/logcat.txt; then echo 'CRASH FOUND'; exit 1; else echo 'NO CRASH, APP FOREGROUND'; fi
           EOS
           chmod +x emu-test.sh
       - name: Emulator install/launch/screenshots/crash-check (offline, no login, no Firebase writes)
