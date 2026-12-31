@@ -125,6 +125,36 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Write emulator test script
+        run: |
+          cat > emu-test.sh <<'EOS'
+          #!/bin/bash
+          set -x
+          mkdir -p emu-out
+          adb shell svc wifi disable || true
+          adb shell svc data disable || true
+          adb install -r "$1" | tee emu-out/install.txt
+          adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.danfe.qrsortable | tee emu-out/resolve-activity.txt
+          ACT=$(tail -1 emu-out/resolve-activity.txt | tr -d '\r'); echo "ACTIVITY=$ACT"
+          adb logcat -c
+          adb shell screenrecord --time-limit 50 /sdcard/qrsortable-android.mp4 &
+          sleep 2
+          adb shell am start -W -n "$ACT" | tee emu-out/am-start.txt
+          for i in $(seq 1 20); do adb shell dumpsys activity activities | grep -iE 'ResumedActivity|topResumedActivity' > emu-out/focus.txt || true; cat emu-out/focus.txt; grep -q com.danfe.qrsortable emu-out/focus.txt && break; sleep 2; done
+          sleep 10
+          adb shell dumpsys activity activities | grep -iE 'ResumedActivity|topResumedActivity' | tee emu-out/focus-final.txt
+          adb exec-out screencap -p > emu-out/01-launch-onboarding.png
+          adb shell input swipe 900 1200 200 1200 300; sleep 3
+          adb exec-out screencap -p > emu-out/02-onboarding-swipe.png
+          adb shell input tap 540 2100; sleep 3
+          adb exec-out screencap -p > emu-out/03-after-tap.png
+          adb shell pidof com.danfe.qrsortable | tee emu-out/pid.txt
+          adb shell pkill -INT screenrecord || true; sleep 3; adb pull /sdcard/qrsortable-android.mp4 emu-out/qrsortable-android.mp4 || true; ls -lh emu-out/
+          adb logcat -d > emu-out/logcat.txt
+          grep -q com.danfe.qrsortable emu-out/focus-final.txt || { echo 'FAIL app not foreground'; grep -iE 'fatal|exception|qrsortable' emu-out/logcat.txt | tail -50; exit 1; }
+          if grep -E 'FATAL EXCEPTION' emu-out/logcat.txt; then echo 'CRASH FOUND'; exit 1; else echo 'NO CRASH, APP FOREGROUND'; fi
+          EOS
+          chmod +x emu-test.sh
       - name: Emulator install/launch/screenshots/crash-check (offline, no login, no Firebase writes)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -132,32 +162,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: |
-            mkdir -p emu-out
-            adb shell svc wifi disable || true
-            adb shell svc data disable || true
-            adb install -r "$APK" | tee emu-out/install.txt
-            adb shell pm list packages | grep com.danfe.qrsortable
-            adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER com.danfe.qrsortable | tee emu-out/resolve-activity.txt
-            ACT=$(tail -1 emu-out/resolve-activity.txt | tr -d '\r'); echo "ACTIVITY=$ACT" | tee -a emu-out/resolve-activity.txt
-            adb logcat -c
-            adb shell screenrecord --time-limit 55 /sdcard/qrsortable-android.mp4 &
-            REC=$!
-            adb shell am start -W -n "$ACT" | tee emu-out/am-start.txt
-            for i in $(seq 1 30); do F=$(adb shell dumpsys window windows | grep -i mCurrentFocus || true); echo "$i $F" >> emu-out/focus.txt; echo "$F" | grep -q com.danfe.qrsortable && break; sleep 2; adb shell am start -n "$ACT" >/dev/null 2>&1 || true; done
-            sleep 8
-            adb shell dumpsys window windows | grep -iE 'mCurrentFocus|mFocusedApp' | tee emu-out/focus-final.txt
-            adb exec-out screencap -p > emu-out/01-launch-onboarding.png
-            adb shell input swipe 900 1200 200 1200 300; sleep 3
-            adb exec-out screencap -p > emu-out/02-onboarding-swipe.png
-            adb shell input tap 540 2100; sleep 3
-            adb exec-out screencap -p > emu-out/03-after-tap.png
-            adb shell dumpsys window windows | grep -iE 'mCurrentFocus|mFocusedApp' >> emu-out/focus-final.txt
-            adb shell pidof com.danfe.qrsortable | tee emu-out/pid.txt
-            adb shell pkill -INT screenrecord || true; sleep 3; adb pull /sdcard/qrsortable-android.mp4 emu-out/qrsortable-android.mp4 || true; ls -lh emu-out/
-            adb logcat -d > emu-out/logcat.txt
-            grep -q com.danfe.qrsortable emu-out/focus-final.txt || { echo 'FAIL app not foreground'; exit 1; }
-            if grep -E 'FATAL EXCEPTION' emu-out/logcat.txt; then echo 'CRASH FOUND'; exit 1; else echo 'NO CRASH, APP FOREGROUND'; fi
+          script: bash emu-test.sh "$APK"
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: Android-Emulator-Screenshots-Logcat, path: emu-out, if-no-files-found: warn}
@@ -184,7 +189,7 @@ jobs:
           REC=$!
           sleep 2
           xcrun simctl launch "$UDID" com.danfe.qrsortable | tee sim-out/launch.txt
-          sleep 15
+          sleep 30
           xcrun simctl io "$UDID" screenshot sim-out/01-launch-onboarding.png
           xcrun simctl spawn "$UDID" launchctl list | grep -i qrsortable | tee sim-out/running.txt || true
           sleep 5
