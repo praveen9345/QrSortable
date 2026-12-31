@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.OrdersPayments
+namespace QrSortable.Components.CoreFeatures.OrdersPayments
 {
     using Mollie.Api.Client;
     using Mollie.Api.Models;
@@ -18,15 +18,26 @@
         private readonly SubscriptionClient _subscriptionClient;
         private readonly MandateClient _mandateClient;
 
-        private static readonly string MOLLIE_TEST_API_KEY = "live_uJFHu2bBnBtMcdSW6Aa8TxjvJpGnHJ";
-        //private static readonly string MOLLIE_TEST_API_KEY = "test_tz55vhktCjqqtdJcRW3afauehgqDbS";
+        // Key injected at build time via -p:MollieApiKey=... (CI secret), never committed.
+        // Test builds pass -p:MollieTestMode=true + test_ key; live_ keys rejected there.
+        private static string GetAssemblyMetadata(string key) =>
+            typeof(MollieService).Assembly.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == key)?.Value ?? string.Empty;
+        private static readonly string MOLLIE_API_KEY = GetAssemblyMetadata("MollieApiKey");
+        private static readonly bool MOLLIE_TEST_MODE =
+            string.Equals(GetAssemblyMetadata("MollieTestMode"), "true", StringComparison.OrdinalIgnoreCase);
 
         public MollieService()
         {
-            _paymentClient = new PaymentClient(MOLLIE_TEST_API_KEY);
-            _customerClient = new CustomerClient(MOLLIE_TEST_API_KEY);
-            _subscriptionClient = new SubscriptionClient(MOLLIE_TEST_API_KEY);
-            _mandateClient = new MandateClient(MOLLIE_TEST_API_KEY);
+            if (string.IsNullOrWhiteSpace(MOLLIE_API_KEY))
+                throw new InvalidOperationException("Mollie API key not configured for this build.");
+            if (MOLLIE_TEST_MODE && !MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
+                throw new InvalidOperationException("TEST MODE build requires a Mollie test_ key; live key rejected.");
+
+            _paymentClient = new PaymentClient(MOLLIE_API_KEY);
+            _customerClient = new CustomerClient(MOLLIE_API_KEY);
+            _subscriptionClient = new SubscriptionClient(MOLLIE_API_KEY);
+            _mandateClient = new MandateClient(MOLLIE_API_KEY);
         }
 
         // --------------- One-time Payment ----------------
