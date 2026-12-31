@@ -66,9 +66,15 @@ jobs:
       - name: Set Xcode
         run: |
           ls /Applications | grep Xcode || true
-          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)
-          if [ -n "$XCODE" ]; then echo "Selecting $XCODE"; sudo xcode-select -s "$XCODE"; fi
-          xcodebuild -version
+          # Xcode_X.Y.0.app entries are stubs without MacOSX.sdk/actool; pick first
+          # candidate (proven 26.3 first, then newest) with a real SDK + actool.
+          XCODE=""
+          for cand in /Applications/Xcode_26.3.app $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -Vr); do
+            if [ -d "$cand/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ] && [ -x "$cand/Contents/Developer/usr/bin/actool" ]; then XCODE="$cand"; break; fi
+            echo "skip incomplete $cand"
+          done
+          test -n "$XCODE"; echo "Selecting $XCODE"; sudo xcode-select -s "$XCODE"
+          xcodebuild -version; xcrun --find actool; xcrun --show-sdk-path
       - name: Setup .NET 9
         uses: actions/setup-dotnet@v4
         with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
