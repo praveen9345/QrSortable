@@ -44,6 +44,14 @@ def shot(name):
     open(f"{OUT}/{name}.png","wb").write(r.stdout)
 def has(text): return find(text) is not None
 def back(): adb("shell","input","keyevent","4"); time.sleep(3)
+def ensure_home(tries=5):
+    # Back only while Menu is absent: backing out of home exits the app and
+    # MAUI native teardown SIGABRTs on the emulator (seen in logcat).
+    for _ in range(tries):
+        dismiss_dialogs()
+        if find("Menu",exact=True): return True
+        back()
+    return find("Menu",exact=True) is not None
 def dismiss_dialogs():
     for t in ["Later","Nein","Non","No","OK","Cancel"]:
         b=find(t,exact=True)
@@ -126,8 +134,7 @@ def main():
         if tap_text("open Feedback (offline)","Feedback",exact=True):
             time.sleep(4); shot("feedback-offline")
             record("feedback offline dialog/screen",has("Connectivity") or has("No Internet") or has("feedback"))
-            dismiss_dialogs(); back()
-        back()  # close menu if open
+            dismiss_dialogs()
     # Feedback may open external browser: bring app back to foreground
     launch(act); dismiss_dialogs()
     # Generator flow
@@ -155,15 +162,15 @@ def main():
             tap_text("add to basket","Add to Basket"); shot("added-to-basket")
             back()
     # Basket with item via Menu (relaunch to home first)
-    launch(act); dismiss_dialogs()
+    ensure_home()
     if tap_text("open Menu for basket","Menu",exact=True):
         if tap_text("open Basket with item","Basket",exact=True):
             shot("basket-with-item"); record("basket has item/total",has("Standard") or has("Total") or has("Buy Now"))
-            back()
-        back()
-    # Scanner (centre bottom icon approx)
-    dismiss_dialogs(); shot("home-before-scanner")
-    adb("shell","input","tap","540","2280"); time.sleep(6); shot("scanner")
+    # Scanner (centre bottom icon, coords from actual display size)
+    ensure_home(); shot("home-before-scanner")
+    r=adb("shell","wm","size"); m=re.search(r"(\d+)x(\d+)",r.stdout)
+    w,h=(int(m.group(1)),int(m.group(2))) if m else (1080,2400)
+    adb("shell","input","tap",str(w//2),str(h-120)); time.sleep(6); shot("scanner")
     record("scanner screen",has("Align within the frame") or has("Camera") or has("permission"))
     dismiss_dialogs()  # do not back-exit: native teardown abort on emulator close
     # Voice: no UI in app (dead code) - record as known
