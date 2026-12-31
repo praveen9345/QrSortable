@@ -273,9 +273,9 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
             return (T)Convert.ChangeType(value, typeof(T));
         }
 
-        public T ConvertTo<T>() where T : new()
+        public T ConvertTo<T>()
         {
-            var obj = new T();
+            var obj = (T)Activator.CreateInstance(typeof(T));
             foreach (var prop in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
             {
                 if (!prop.CanWrite) continue;
