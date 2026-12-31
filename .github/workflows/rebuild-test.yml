@@ -7,6 +7,9 @@ on:
     branches: [rebuild-exact-test]
 permissions:
   contents: read
+concurrency:
+  group: rebuild-exact-test-${{ github.ref }}
+  cancel-in-progress: true
 env:
   DOTNET_VERSION: '9.0.x'
   PROJECT_PATH: 'QrSortable'
@@ -55,8 +58,9 @@ jobs:
           path: ${{ env.PROJECT_PATH }}/bin/**/*-Signed.apk
           if-no-files-found: warn
   build-ios:
-    name: MAUI iOS Simulator Build
-    runs-on: macos-14
+    name: MAUI iOS Simulator Build + Launch Test
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Set Xcode
@@ -99,6 +103,34 @@ jobs:
           name: iOS-Simulator-App
           path: ${{ env.PROJECT_PATH }}/bin
           if-no-files-found: warn
+      - name: Install/launch/screenshot (offline-ish, no login)
+        run: |
+          mkdir -p sim-out
+          APP=$(find ${{ env.PROJECT_PATH }}/bin -name 'QrSortable.app' -type d | head -1); echo "APP=$APP"; test -n "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | tee sim-out/bundle-id.txt
+          grep -qx com.danfe.qrsortable sim-out/bundle-id.txt
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}'); echo "UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl listapps "$UDID" | grep -A3 com.danfe.qrsortable | tee sim-out/listapps.txt
+          xcrun simctl io "$UDID" recordVideo --codec=h264 sim-out/qrsortable-ios.mp4 &
+          REC=$!
+          sleep 2
+          xcrun simctl launch "$UDID" com.danfe.qrsortable | tee sim-out/launch.txt
+          sleep 30
+          xcrun simctl io "$UDID" screenshot sim-out/01-launch-onboarding.png
+          xcrun simctl spawn "$UDID" launchctl list | grep -i qrsortable | tee sim-out/running.txt || true
+          sleep 5
+          xcrun simctl io "$UDID" screenshot sim-out/02-after-wait.png
+          kill -INT $REC || true; sleep 3; ls -lh sim-out/
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "QrSortable"' > sim-out/simlog.txt 2>&1 || true
+          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -20 > sim-out/crash-reports.txt || true
+          grep -qi qrsortable sim-out/running.txt || { echo 'FAIL app not running'; cat sim-out/simlog.txt | tail -100; exit 1; }
+          echo 'APP RUNNING'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: iOS-Simulator-Screenshots-Log, path: sim-out, if-no-files-found: warn}
   config-website-checks:
     name: Config/languages + website + Mollie test endpoint
     runs-on: ubuntu-latest
@@ -146,39 +178,3 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: Android-Emulator-Screenshots-Logcat, path: emu-out, if-no-files-found: warn}
-  ios-simulator-test:
-    name: iOS Simulator Launch Test
-    needs: build-ios
-    runs-on: macos-14
-    timeout-minutes: 30
-    steps:
-      - uses: actions/download-artifact@v4
-        with: {name: iOS-Simulator-App, path: iosbin}
-      - name: Install/launch/screenshot (offline-ish, no login)
-        run: |
-          mkdir -p sim-out
-          APP=$(find iosbin -name 'QrSortable.app' -type d | head -1); echo "APP=$APP"; test -n "$APP"
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | tee sim-out/bundle-id.txt
-          grep -qx com.danfe.qrsortable sim-out/bundle-id.txt
-          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}'); echo "UDID=$UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
-          xcrun simctl listapps "$UDID" | grep -A3 com.danfe.qrsortable | tee sim-out/listapps.txt
-          xcrun simctl io "$UDID" recordVideo --codec=h264 sim-out/qrsortable-ios.mp4 &
-          REC=$!
-          sleep 2
-          xcrun simctl launch "$UDID" com.danfe.qrsortable | tee sim-out/launch.txt
-          sleep 30
-          xcrun simctl io "$UDID" screenshot sim-out/01-launch-onboarding.png
-          xcrun simctl spawn "$UDID" launchctl list | grep -i qrsortable | tee sim-out/running.txt || true
-          sleep 5
-          xcrun simctl io "$UDID" screenshot sim-out/02-after-wait.png
-          kill -INT $REC || true; sleep 3; ls -lh sim-out/
-          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "QrSortable"' > sim-out/simlog.txt 2>&1 || true
-          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -20 > sim-out/crash-reports.txt || true
-          grep -qi qrsortable sim-out/running.txt || { echo 'FAIL app not running'; cat sim-out/simlog.txt | tail -100; exit 1; }
-          echo 'APP RUNNING'
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: {name: iOS-Simulator-Screenshots-Log, path: sim-out, if-no-files-found: warn}
