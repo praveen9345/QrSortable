@@ -1,6 +1,6 @@
 namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 {
-    using Google.Cloud.Firestore;
+    using QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy;
     using QrSortable.Components.CoreFeatures.Cloud.AccessManagement;
     using QrSortable.Components.CoreFeatures.Cloud.BackendCommunication.Models;
     using QrSortable.Components.CoreFeatures.CodeGenerator.Helper;
@@ -295,7 +295,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 
                     try
                     {
-                        Query query = firestoreDb.Collection("Orders").WhereEqualTo("OrderId", dataDec.OrderId)
+                        Query query = firestoreDb.Collection("Orders").WhereEqualTo("MultiuserId", multiuserId).WhereEqualTo("OrderId", dataDec.OrderId)
                         .Limit(1); // OrderId should be unique
 
                         QuerySnapshot snapshot = await query.GetSnapshotAsync();
@@ -469,7 +469,9 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
         {
             var temp = new T();
             var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
-            var snapshot = await firestoreDb.Collection(temp.CollectionName).GetSnapshotAsync();
+            var multiuserId = (await _generalInformationManager.GetGeneralInformationAsync()).MultiUserId;
+            var snapshot = await firestoreDb.Collection(temp.CollectionName)
+                .WhereEqualTo("MultiuserId", multiuserId).GetSnapshotAsync();
 
             var result = new List<T>();
             foreach (var doc in snapshot.Documents)
@@ -488,6 +490,9 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             var snapshot = await docRef.GetSnapshotAsync();
 
             if (!snapshot.Exists) return null;
+            var ownerId = (await _generalInformationManager.GetGeneralInformationAsync()).MultiUserId;
+            if (snapshot.ContainsField("MultiuserId") &&
+                snapshot.GetValue<string>("MultiuserId") != ownerId) return null;
 
             try
             {
