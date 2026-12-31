@@ -45,7 +45,7 @@ def shot(name):
 def has(text): return find(text) is not None
 def back(): adb("shell","input","keyevent","4"); time.sleep(3)
 def dismiss_dialogs():
-    for t in ["Later","No","OK","Cancel"]:
+    for t in ["Later","Nein","Non","No","OK","Cancel"]:
         b=find(t,exact=True)
         if b: tap_bounds(b); return t
     return None
@@ -83,7 +83,7 @@ def main():
             home_ok=False
             for _ in range(4):
                 dismiss_dialogs()
-                if has("Menu") or has("Generator") or has("Find") or has("Menü") or has("Generador") or has("Générateur"): home_ok=True; break
+                if has("Menu") or has("Generator") or has("Find") or has("Menü") or has("Generador") or has("Générateur") or has("Finden") or has("Rechercher"): home_ok=True; break
                 time.sleep(4)
             record(f"home after {lang}",home_ok)
     # Now English home
@@ -154,8 +154,8 @@ def main():
             shot("paper-product"); record("paper product add to basket btn",has("Add to Basket"))
             tap_text("add to basket","Add to Basket"); shot("added-to-basket")
             back()
-    # Basket with item via Menu
-    dismiss_dialogs()
+    # Basket with item via Menu (relaunch to home first)
+    launch(act); dismiss_dialogs()
     if tap_text("open Menu for basket","Menu",exact=True):
         if tap_text("open Basket with item","Basket",exact=True):
             shot("basket-with-item"); record("basket has item/total",has("Standard") or has("Total") or has("Buy Now"))
@@ -165,7 +165,7 @@ def main():
     dismiss_dialogs(); shot("home-before-scanner")
     adb("shell","input","tap","540","2280"); time.sleep(6); shot("scanner")
     record("scanner screen",has("Align within the frame") or has("Camera") or has("permission"))
-    dismiss_dialogs(); back()
+    dismiss_dialogs()  # do not back-exit: native teardown abort on emulator close
     # Voice: no UI in app (dead code) - record as known
     record("voice assistant UI present",False,"no voice screen/button in XAML (dead code); text search is live equivalent")
     record("login screen present",False,"no login/signup in app by design; Multiuser ID identity")
