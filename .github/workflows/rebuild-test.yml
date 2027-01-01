@@ -1,0 +1,188 @@
+name: Rebuild Exact Test (Android + iOS)
+# Copied/adapted from MAUI_iOS_Simulator_Build.yml + iOS-ipa-build.yml.
+# TEST ONLY: no store release, no production. Remove before production release if not needed.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rebuild-exact-test-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_VERSION: '9.0.x'
+  PROJECT_PATH: 'QrSortable'
+  CONFIGURATION: 'Debug'
+jobs:
+  smoke-tests:
+    name: Smoke tests + website test site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: python -m unittest discover -s tests -v
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '9.0.x'}
+      - name: Legacy upgrade harness (old Firestore shapes)
+        run: dotnet run --project tests/upgrade_harness
+  build-android:
+    name: MAUI Android Build (Debug APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with: {distribution: 'microsoft', java-version: '17'}
+      - name: Install MAUI Android workload
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore || true
+          dotnet workload install maui-android
+      - name: Build Android (exact same app, debug, unsigned-for-test)
+        run: |
+          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c ${{ env.CONFIGURATION }} -p:AndroidPackageFormats=apk -p:AndroidKeyStore=false -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=true -p:MollieApiKey=${{ secrets.MOLLIE_TEST_API_KEY }} -p:RuntimeIdentifiers=android-x64
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify APK (single-ABI x86_64, assemblies embedded)
+        run: |
+          find ${{ env.PROJECT_PATH }}/bin -name "*.apk" -ls
+          APK=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.apk" | head -1); test -n "$APK"
+          unzip -l "$APK" > /tmp/apk-list.txt
+          grep -q 'lib/x86_64/' /tmp/apk-list.txt && echo 'x86_64 present'
+          ! grep -qE 'lib/(arm64-v8a|armeabi-v7a|x86)/' /tmp/apk-list.txt && echo 'single-ABI OK'
+          grep -q 'lib_QrSortable.dll.so' /tmp/apk-list.txt && echo 'assemblies embedded OK'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Android-Debug-APK
+          path: ${{ env.PROJECT_PATH }}/bin/**/*-Signed.apk
+          if-no-files-found: warn
+  build-ios:
+    name: MAUI iOS Simulator Build + Launch Test
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set Xcode
+        run: |
+          ls /Applications | grep Xcode || true
+          # Xcode_X.Y.0.app entries are stubs without MacOSX.sdk/actool; pick first
+          # candidate (proven 26.3 first, then newest) with a real SDK + actool.
+          XCODE=""
+          for cand in /Applications/Xcode_26.3.app $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -Vr); do
+            if [ -d "$cand/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ] && [ -x "$cand/Contents/Developer/usr/bin/actool" ]; then XCODE="$cand"; break; fi
+            echo "skip incomplete $cand"
+          done
+          test -n "$XCODE"; echo "Selecting $XCODE"; sudo xcode-select -s "$XCODE"
+          xcodebuild -version; xcrun --find actool; xcrun --show-sdk-path
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/Library/Caches/NuGet
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+      - name: Install MAUI workloads
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore
+          dotnet workload install maui-ios
+      - name: Restore
+        run: dotnet restore QrSortable.csproj
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Delete bin and obj
+        run: find . -type d \( -name bin -o -name obj \) -exec rm -rf {} +
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Build iOS app (simulator, no signing)
+        run: |
+          dotnet build QrSortable.csproj -f net9.0-ios -c ${{ env.CONFIGURATION }} -p:RuntimeIdentifier=iossimulator-x64 -p:EnableCodeSigning=false -p:CodesignKey="" -p:CodesignProvision="" -p:CodesignEntitlements="" -p:BuildIpa=false -p:UseInterpreter=true -p:PlatformTarget=x64 -p:MollieTestMode=true -p:MollieApiKey=${{ secrets.MOLLIE_TEST_API_KEY }}
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify build output
+        run: find ${{ env.PROJECT_PATH }}/bin -name "*.app" | head -n 10
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOS-Simulator-App
+          path: ${{ env.PROJECT_PATH }}/bin
+          if-no-files-found: warn
+      - name: Install/launch/screenshot (offline-ish, no login)
+        run: |
+          mkdir -p sim-out
+          APP=$(find ${{ env.PROJECT_PATH }}/bin -name 'QrSortable.app' -type d | head -1); echo "APP=$APP"; test -n "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | tee sim-out/bundle-id.txt
+          grep -qx com.danfe.qrsortable sim-out/bundle-id.txt
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | grep -oE '[0-9A-F-]{36}'); echo "UDID=$UDID"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          xcrun simctl listapps "$UDID" | grep -A3 com.danfe.qrsortable | tee sim-out/listapps.txt
+          xcrun simctl io "$UDID" recordVideo --codec=h264 sim-out/qrsortable-ios.mp4 &
+          REC=$!
+          sleep 2
+          xcrun simctl launch "$UDID" com.danfe.qrsortable | tee sim-out/launch.txt
+          sleep 30
+          xcrun simctl io "$UDID" screenshot sim-out/01-launch-onboarding.png
+          xcrun simctl spawn "$UDID" launchctl list | grep -i qrsortable | tee sim-out/running.txt || true
+          sleep 5
+          xcrun simctl io "$UDID" screenshot sim-out/02-after-wait.png
+          kill -INT $REC || true; sleep 3; ls -lh sim-out/
+          xcrun simctl spawn "$UDID" log show --last 3m --predicate 'process == "QrSortable"' > sim-out/simlog.txt 2>&1 || true
+          ls -lt ~/Library/Logs/DiagnosticReports/ 2>/dev/null | head -20 > sim-out/crash-reports.txt || true
+          grep -qi qrsortable sim-out/running.txt || { echo 'FAIL app not running'; cat sim-out/simlog.txt | tail -100; exit 1; }
+          echo 'APP RUNNING'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: iOS-Simulator-Screenshots-Log, path: sim-out, if-no-files-found: warn}
+  config-website-checks:
+    name: Config/languages + website + Mollie test endpoint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: App config exact
+        run: |
+          grep -q 'net9.0-android;net9.0-ios' QrSortable/QrSortable.csproj
+          grep -q 'com.danfe.qrsortable' QrSortable/QrSortable.csproj
+          grep -q '<ApplicationDisplayVersion>2.0.2' QrSortable/QrSortable.csproj
+          for f in AppResources.resx AppResources.de.resx AppResources.es.resx AppResources.fr.resx; do test -s "QrSortable/Components/UiFunctionality/Localization/$f" && echo "OK $f"; done
+      - name: Website test endpoints
+        run: |
+          for p in / /articles /checkout /product/business-pack /about /contact /privacy /terms /get-the-app; do code=$(curl -s -o /dev/null -w '%{http_code}' "https://qrsortable-test.pages.dev$p"); echo "$p $code"; test "$code" = 200; done
+          curl -sI https://qrsortable-test.pages.dev/ | grep -qi 'content-security-policy' && echo 'CSP OK'
+      - name: Mollie TEST endpoint status (read-only, no payment, no Firebase)
+        run: |
+          out=$(curl -sL 'https://script.google.com/macros/s/AKfycbxLXg8sTmTsetYKp9dF98QCKSinQ0HoPUD9kAtXrcO92UlLwdVSzwNQ0tW9_kjzIBme/exec?orderId=NONEXISTENT-CI-TEST')
+          echo "$out"; echo "$out" | grep -q '"status"'
+  android-emulator-test:
+    name: Android Emulator Launch Test (API 34)
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: Android-Debug-APK, path: apk}
+      - name: Find APK
+        run: |
+          find apk -name '*.apk' -ls
+          APK=$(find apk -name '*-Signed.apk' | head -1); test -n "$APK"; echo "APK=$APK" >> $GITHUB_ENV; echo "Using $APK"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+      - name: Emulator full UI tap-through (offline, no login, no Firebase, test data only)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 tests/android_ui_test.py "$APK"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: Android-Emulator-Screenshots-Logcat, path: emu-out, if-no-files-found: warn}

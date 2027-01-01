@@ -120,6 +120,22 @@
 
             bool isFirstRun = !Preferences.ContainsKey("RootViewInitialized");
 
+            // First-install flow is splash -> Select Language -> Home: the
+            // info dialog must never precede/bypass language selection.
+            // If onboarding has not started, skip it (and do not mark it
+            // shown) so it appears after the user picks a language.
+            if (isFirstRun)
+            {
+                try
+                {
+                    var onboarding = (await _generalInformationManager
+                        .GetGeneralInformationAsync())?.OnboardingProgress;
+                    if (onboarding == QrSortable.Components.CoreFeatures.DataManagement.General.Models.OnboardingProgress.NotStarted)
+                        isFirstRun = false;
+                }
+                catch { /* on doubt, keep existing behaviour */ }
+            }
+
             if (isFirstRun)
             {
                 Preferences.Set("RootViewInitialized", true);
@@ -166,10 +182,10 @@
         /// Centralized method that runs all backend and data sync operations.
         /// Safe to call from both InitializeAsync (cold start) and Receive (resume).
         /// </summary>
-        private async Task RunBackendSyncAsync()
+        private async Task<bool> RunBackendSyncAsync()
         {
             // Guard against concurrent sync calls
-            if (_isSyncing) return;
+            if (_isSyncing) return false;
 
             _isSyncing = true;
 
@@ -187,10 +203,12 @@
                 {
                     await LoadCategoryAsync();
                 }
+                return true;
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"RootViewModel: Backend sync failed: {ex.Message}");
+                return false;
             }
             finally
             {
@@ -242,7 +260,18 @@
         public AsyncRelayCommand QrScanCommand => new AsyncRelayCommand(async () =>
         {
             _isInitializeVisible = false;
-            await NavigationService.Navigate<QrBrScannerView>();
+            try
+            {
+                await NavigationService.Navigate<QrBrScannerView>();
+            }
+            catch (Exception ex)
+            {
+                // Camera/scanner creation must never crash the app.
+                Console.WriteLine($"RootViewModel: Scanner open failed: {ex}");
+                _isInitializeVisible = true;
+                await DialogService.ShowAlertDialog(
+                    AppResources.Dialog_Error, AppResources.Dialog_OK_Text);
+            }
         });
 
         public AsyncRelayCommand CodeGeneratorCommand => new AsyncRelayCommand(async () =>
@@ -257,8 +286,11 @@
                 AppResources.RootViewModel_SyncText,
                 async () =>
                 {
-                    await RunBackendSyncAsync(); 
-                    return true;
+                    var ok = await RunBackendSyncAsync();
+                    await _toastService.DisplayToast(ok
+                        ? AppResources.SettingViewModel_DataSync
+                        : AppResources.SettingViewModel_FailedDataSync);
+                    return ok;
                 });
         });
 
@@ -276,8 +308,10 @@
 
                 if (storageList == null || !storageList.Any())
                 {
+                    // Empty catalogue is normal for a new user, not an error:
+                    // return success so no "failed to load" toast is shown.
                     await MainThread.InvokeOnMainThreadAsync(() => Categories.Clear());
-                    return false;
+                    return true;
                 }
 
                 var grouped = storageList

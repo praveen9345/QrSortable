@@ -1,0 +1,181 @@
+name: Build Production APK + IPA (Mollie LIVE)
+# PRODUCTION: manual only (user rule: Actions only for APK/IPA build or store publishing).
+# Mollie LIVE key comes only from GitHub secret MOLLIE_LIVE_API_KEY, never committed.
+# Production guard: build fails if the secret is missing or is a test_ key.
+# Android store signing comes only from secrets ANDROID_KEYSTORE_BASE64,
+# ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+# No store upload in this workflow; publishing stays a separate manual step.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-production-apk-ipa-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  DOTNET_VERSION: '9.0.x'
+  PROJECT_PATH: 'QrSortable'
+jobs:
+  build-production-apk:
+    name: Production APK/AAB (android-arm64, Mollie LIVE)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard - Mollie LIVE secret and Android signing secrets present
+        env:
+          MOLLIE_LIVE_API_KEY: ${{ secrets.MOLLIE_LIVE_API_KEY }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          case "$MOLLIE_LIVE_API_KEY" in
+            live_*) echo "Mollie LIVE key present (value not printed)" ;;
+            test_*) echo "::error::Production build must not use a Mollie test_ key"; exit 1 ;;
+            *) echo "::error::MOLLIE_LIVE_API_KEY secret missing or not a live_ key"; exit 1 ;;
+          esac
+          for v in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::$v secret missing - original Play upload keystore required"; exit 1; fi
+          done
+          echo "Android signing secrets present (values not printed)"
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - uses: actions/setup-java@v4
+        with: {distribution: 'microsoft', java-version: '17'}
+      - name: Install MAUI Android workload
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore || true
+          dotnet workload install maui-android
+      - name: Decode Android keystore (runner temp only)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: echo -n "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/qrsortable-upload.keystore"
+      - name: Build production APK + AAB (Release, Mollie LIVE)
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c Release -p:AndroidPackageFormats=apk%3Baab -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/qrsortable-upload.keystore" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }} -p:RuntimeIdentifiers=android-arm64
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify and rename APK + AAB
+        run: |
+          find ${{ env.PROJECT_PATH }}/bin \( -name "*.apk" -o -name "*.aab" \) -ls
+          APK=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.apk" | head -1); test -n "$APK"
+          AAB=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.aab" | head -1); test -n "$AAB"
+          unzip -l "$APK" > /tmp/apk-list.txt
+          grep -q 'lib/arm64-v8a/' /tmp/apk-list.txt && echo 'APK arm64-v8a present'
+          grep -q 'lib_QrSortable.dll.so' /tmp/apk-list.txt && echo 'APK assemblies embedded OK'
+          grep -q 'AndroidManifest.xml' /tmp/apk-list.txt && echo 'APK manifest OK'
+          unzip -l "$AAB" > /tmp/aab-list.txt
+          grep -q 'base/manifest/AndroidManifest.xml' /tmp/aab-list.txt && echo 'AAB manifest OK'
+          grep -q 'base/lib/arm64-v8a/' /tmp/aab-list.txt && echo 'AAB arm64-v8a present'
+          grep -q 'BundleConfig.pb' /tmp/aab-list.txt && echo 'AAB bundle config OK'
+          mkdir -p out
+          cp "$APK" "out/QrSortable-production-arm64-v8a-Signed.apk"
+          cp "$AAB" "out/QrSortable-production-arm64-v8a-Signed.aab"
+          ls -lh out/; sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QrSortable-Production-APK-AAB-arm64-v8a
+          path: |
+            out/QrSortable-production-arm64-v8a-Signed.apk
+            out/QrSortable-production-arm64-v8a-Signed.aab
+          if-no-files-found: error
+  build-production-ipa:
+    name: Production IPA (signed, Mollie LIVE, no store upload)
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard - Mollie LIVE secret present
+        env:
+          MOLLIE_LIVE_API_KEY: ${{ secrets.MOLLIE_LIVE_API_KEY }}
+        run: |
+          case "$MOLLIE_LIVE_API_KEY" in
+            live_*) echo "Mollie LIVE key present (value not printed)" ;;
+            test_*) echo "::error::Production build must not use a Mollie test_ key"; exit 1 ;;
+            *) echo "::error::MOLLIE_LIVE_API_KEY secret missing or not a live_ key"; exit 1 ;;
+          esac
+      - name: Set Xcode (first complete install)
+        run: |
+          XCODE=""
+          for cand in /Applications/Xcode_26.3.app $(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -Vr); do
+            if [ -d "$cand/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk" ] && [ -x "$cand/Contents/Developer/usr/bin/actool" ]; then XCODE="$cand"; break; fi
+            echo "skip incomplete $cand"
+          done
+          test -n "$XCODE"; echo "Selecting $XCODE"; sudo xcode-select -s "$XCODE"
+          xcodebuild -version; xcrun --find actool; xcrun --show-sdk-path
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: '${{ env.DOTNET_VERSION }}'}
+      - name: Cache NuGet
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            ~/Library/Caches/NuGet
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+      - name: Install MAUI iOS workload
+        run: |
+          echo '{ "sdk": { "version": "9.0.100", "workloadVersion": "9.0.100" } }' > ${{ env.PROJECT_PATH }}/global.json
+          cd ${{ env.PROJECT_PATH }}
+          dotnet workload restore
+          dotnet workload install maui-ios
+      - name: Restore
+        run: dotnet restore QrSortable.csproj
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Delete bin and obj
+        run: find . -type d \( -name bin -o -name obj \) -exec rm -rf {} +
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Install Apple certificate and provisioning profile
+        env:
+          BUILD_CERTIFICATE_BASE64: ${{ secrets.BUILD_CERTIFICATE_BASE64 }}
+          P12_PASSWORD: ${{ secrets.P12_PASSWORD }}
+          BUILD_PROVISION_PROFILE_BASE64: ${{ secrets.BUILD_PROVISION_PROFILE_BASE64 }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          CERTIFICATE_PATH=$RUNNER_TEMP/build_certificate.p12
+          PP_PATH=$RUNNER_TEMP/build_pp.mobileprovision
+          KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode > $CERTIFICATE_PATH
+          echo -n "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode > $PP_PATH
+          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security list-keychains -d user -s $KEYCHAIN_PATH login.keychain-db
+          security default-keychain -s $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $PP_PATH ~/Library/MobileDevice/Provisioning\ Profiles/
+          echo 'certificate + profile installed (details not printed)'
+      - name: Build signed production IPA (Release, Mollie LIVE, NO store upload)
+        run: |
+          dotnet publish QrSortable.csproj -f net9.0-ios -c Release /p:BuildIpa=true /p:EnableCodeSigning=true /p:CodesignKey="${{ secrets.IOS_CODESIGN_KEY }}" /p:CodesignProvision="${{ secrets.IOS_PROVISIONING_PROFILE_NAME }}" /p:RunAOTCompilation=false /p:RuntimeIdentifier=ios-arm64 /p:OptimizePNGs=false /p:UseInterpreter=true /p:PlatformTarget=arm64 -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }}
+        working-directory: ${{ env.PROJECT_PATH }}
+      - name: Verify and rename IPA
+        run: |
+          find ${{ env.PROJECT_PATH }}/bin -name "*.ipa" -ls
+          IPA=$(find ${{ env.PROJECT_PATH }}/bin -name "*.ipa" | head -1); test -n "$IPA"
+          mkdir -p out ipa-check
+          cp "$IPA" out/QrSortable-production-Signed.ipa
+          unzip -l out/QrSortable-production-Signed.ipa > /tmp/ipa-list.txt
+          grep -qE 'Payload/[^/]+\.app/Info\.plist' /tmp/ipa-list.txt && echo 'Payload app OK'
+          grep -q 'embedded.mobileprovision' /tmp/ipa-list.txt && echo 'provisioning profile embedded OK'
+          unzip -q out/QrSortable-production-Signed.ipa -d ipa-check
+          APP=$(find ipa-check/Payload -maxdepth 1 -name '*.app' | head -1); test -n "$APP"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist" | tee /tmp/bundle-id.txt
+          grep -qx com.danfe.qrsortable /tmp/bundle-id.txt
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist"
+          codesign -dv "$APP" > /tmp/codesign.txt 2>&1 && echo 'codesign present OK'
+          grep -q 'TeamIdentifier=' /tmp/codesign.txt && echo 'team identifier present (value not printed)'
+          ls -lh out/; shasum -a 256 out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: QrSortable-Production-IPA-Signed
+          path: out/QrSortable-production-Signed.ipa
+          if-no-files-found: error

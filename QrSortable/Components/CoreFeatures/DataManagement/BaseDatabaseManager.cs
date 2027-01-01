@@ -57,13 +57,35 @@
             // If dynamic code generation is available, run migrations as before. Otherwise, use EnsureCreated().
             if (RuntimeFeature.IsDynamicCodeSupported)
             {
-                _databaseContext.Database.Migrate();
+                try
+                {
+                    _databaseContext.Database.Migrate();
+                }
+                catch (Exception ex)
+                {
+                    // Upgrade safety: a database created by EnsureCreated() has
+                    // no migrations history, so Migrate() can fail with
+                    // "table already exists". Never crash or wipe existing
+                    // user data - keep the existing schema as-is.
+                    Console.WriteLine($"Database Migrate failed, keeping existing schema: {ex.Message}");
+                    try
+                    {
+                        _databaseContext.Dispose();
+                        _databaseContext = contextCreationFunction.Invoke();
+                        _databaseContext.Database.EnsureCreated();
+                    }
+                    catch { }
+                }
             }
             else
             {
                 // AOT / restricted runtime: avoid model building (EF Core compiled model should be used in production).
                 // EnsureCreated will create schema if missing without runtime model generation.
-                _databaseContext.Database.EnsureCreated();
+                try { _databaseContext.Database.EnsureCreated(); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Database EnsureCreated failed, keeping existing schema: {ex.Message}");
+                }
             }
         }
 

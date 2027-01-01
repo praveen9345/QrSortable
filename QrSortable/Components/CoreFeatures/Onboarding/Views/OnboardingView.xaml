@@ -56,7 +56,7 @@
             <!--  Scroll  -->
             <ScrollView Grid.Row="1">
 
-                <VerticalStackLayout Padding="5" Spacing="5">
+                <VerticalStackLayout Padding="16,5" Spacing="10" HorizontalOptions="Fill">
 
                     <!--  Title  -->
                     <Label
@@ -67,19 +67,21 @@
                         Text="Multiuser Id"
                         TextColor="{StaticResource Primary}" />
 
-                    <!--  ID + Copy  -->
-                    <Grid ColumnDefinitions="Auto,Auto" HorizontalOptions="Center">
+                    <!--  ID: short id one line original look; legacy long id grouped/wrapped  -->
+                    <Label
+                        FontAttributes="Bold"
+                        FontFamily="ItimRegular"
+                        FontSize="{Binding MultiuserIdFontSize}"
+                        HorizontalOptions="Fill"
+                        HorizontalTextAlignment="Center"
+                        LineBreakMode="WordWrap"
+                        Text="{Binding MultiuserIdDisplay}"
+                        TextColor="{StaticResource Primary}" />
 
-                        <Label
-                            FontAttributes="Bold"
-                            FontFamily="ItimRegular"
-                            FontSize="32"
-                            Text="{Binding MultiuserId}"
-                            TextColor="{StaticResource Primary}" />
-
+                    <!--  Copy + Share always on-screen  -->
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12" Margin="0,4">
                         <Button
-                            Grid.Column="1"
-                            Margin="12,0,0,0"
+                            Grid.Column="0"
                             Padding="16,6"
                             BackgroundColor="{StaticResource Primary}"
                             Command="{Binding CopyMultiuserCodeCommand}"
@@ -87,32 +89,43 @@
                             FontAttributes="Bold"
                             FontFamily="ItimRegular"
                             FontSize="16"
-                            HeightRequest="40"
+                            HeightRequest="44"
                             Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[OnboardingViewModel_CopyText]}"
+                            TextColor="Black" />
+                        <Button
+                            Grid.Column="1"
+                            Padding="16,6"
+                            BackgroundColor="{StaticResource Primary}"
+                            Command="{Binding ShareMultiuserCodeCommand}"
+                            CornerRadius="15"
+                            FontAttributes="Bold"
+                            FontFamily="ItimRegular"
+                            FontSize="16"
+                            HeightRequest="44"
+                            Text="Share"
                             TextColor="Black" />
                     </Grid>
 
                     <!--  Description  -->
-                    <Grid Padding="10" ColumnDefinitions="*,Auto">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
 
                         <Label
                             Grid.Column="0"
                             FontAttributes="Bold"
                             FontFamily="ItimRegular"
-                            FontSize="22"
+                            FontSize="20"
                             LineBreakMode="WordWrap"
                             Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[OnboardingViewModel_Multiuser_DiscriptionText]}"
                             TextColor="White" />
 
-                        <Switch Grid.Column="1" IsToggled="{Binding IsMultiuserFunctionalityEnabled}" />
+                        <Switch Grid.Column="1" IsToggled="{Binding IsMultiuserFunctionalityEnabled}" VerticalOptions="Start" />
                     </Grid>
 
                     <!--  Info  -->
                     <Label
-                        Margin="10,0"
                         FontAttributes="Bold"
                         FontFamily="ItimRegular"
-                        FontSize="20"
+                        FontSize="18"
                         IsVisible="{Binding IsMultiuserFunctionalityEnabled}"
                         LineBreakMode="WordWrap"
                         Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[OnboardingViewModel_MultiInfoText]}"
@@ -120,7 +133,7 @@
 
                     <!--  Input  -->
                     <Grid
-                        Margin="10,10,5,0"
+                        Margin="0,10,0,0"
                         ColumnSpacing="10"
                         IsVisible="{Binding IsMultiuserFunctionalityEnabled}">
 
@@ -134,7 +147,7 @@
                             Grid.Column="0"
                             FontAttributes="Bold"
                             FontFamily="ItimRegular"
-                            FontSize="20"
+                            FontSize="18"
                             Text="Multiuser Id:"
                             TextColor="{StaticResource White}"
                             VerticalTextAlignment="Center" />
@@ -162,7 +175,7 @@
 
                     <!--  Done  -->
                     <Button
-                        Margin="10,5"
+                        Margin="0,5"
                         BackgroundColor="{StaticResource Primary}"
                         Command="{Binding DoneCommand}"
                         CornerRadius="10"

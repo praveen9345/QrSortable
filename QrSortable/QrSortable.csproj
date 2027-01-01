@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<PropertyGroup>
 		<TargetFrameworks>net9.0-android;net9.0-ios</TargetFrameworks>
 		<RootNamespace>QrSortable</RootNamespace>
@@ -25,8 +25,8 @@
 		<ApplicationId>com.danfe.qrsortable</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>2.0.1</ApplicationDisplayVersion>
-		<ApplicationVersion>18</ApplicationVersion>
+		<ApplicationDisplayVersion>2.0.7</ApplicationDisplayVersion>
+		<ApplicationVersion>24</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
 		<WindowsPackageType>None</WindowsPackageType>
@@ -63,13 +63,18 @@
 		<AndroidManagedSymbols>true</AndroidManagedSymbols>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="$(TargetFramework.Contains('-android')) and '$(Configuration)' == 'Release'">
-		<AndroidKeyStore>True</AndroidKeyStore>
-		<AndroidSigningKeyStore>..\key.keystore</AndroidSigningKeyStore>
-		<AndroidSigningStorePass>qrsortable</AndroidSigningStorePass>
-		<AndroidSigningKeyAlias>MauiAlias</AndroidSigningKeyAlias>
-		<AndroidSigningKeyPass>qrsortable</AndroidSigningKeyPass>
-	</PropertyGroup>
+	<!-- R8 keep rules: without these, Release R8 breaks CameraX/ML Kit
+	     (Recorder$State.values() crash on Scan). Consumed by AndroidLinkTool=r8. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0-android'">
+		<ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+		<TrimmerRootAssembly Include="BarcodeScanning.Native.Maui">
+			<RootMode>All</RootMode>
+		</TrimmerRootAssembly>
+	</ItemGroup>
+
+	<!-- Android Release signing: supplied only via MSBuild properties from CI secrets
+	     (AndroidSigningKeyStore/StorePass/KeyAlias/KeyPass). No keystore path or
+	     passwords are committed. -->
 
 	<!-- iOS Release Configuration -->
 	<PropertyGroup Condition="'$(TargetFramework)' == 'net9.0-ios' AND '$(Configuration)' == 'Release'">
@@ -196,7 +201,6 @@
 
 	<ItemGroup>
 		<PackageReference Include="BarcodeScanning.Native.Maui" Version="2.2.1" />
-		<PackageReference Include="Google.Cloud.Firestore" Version="4.6.0" />
 		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
 		<PackageReference Include="Microsoft.Maui.Controls.Compatibility" Version="$(MauiVersion)" />
 		<PackageReference Include="CommunityToolkit.Maui" Version="12.3.0" />
@@ -286,5 +290,9 @@
 		<MauiXaml Update="Components\UiFunctionality\Notification\Views\DialogRequestView.xaml">
 			<Generator>MSBuild:Compile</Generator>
 		</MauiXaml>
+	</ItemGroup>
+	<ItemGroup>
+		<AssemblyMetadata Include="MollieApiKey" Value="$(MollieApiKey)" />
+		<AssemblyMetadata Include="MollieTestMode" Value="$(MollieTestMode)" />
 	</ItemGroup>
 </Project>

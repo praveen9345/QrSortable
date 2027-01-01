@@ -1,0 +1,49 @@
+workflows:
+  android-debug:
+    name: Android Debug APK (Mollie test)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      groups:
+        - mollie_test
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: rebuild-exact-test
+          include: true
+          source: true
+    scripts:
+      - name: Check Mollie test key is present
+        script: |
+          if [ -z "$MOLLIE_TEST_API_KEY" ]; then echo "MOLLIE_TEST_API_KEY is missing"; exit 1; fi
+          case "$MOLLIE_TEST_API_KEY" in test_*) echo "Mollie test key present";; *) echo "MOLLIE_TEST_API_KEY is not a test key"; exit 1;; esac
+      - name: Install .NET 9 SDK
+        script: |
+          curl -sSL https://dot.net/v1/dotnet-install.sh -o dotnet-install.sh
+          chmod +x dotnet-install.sh
+          ./dotnet-install.sh --channel 9.0 --install-dir "$CM_BUILD_DIR/dotnet"
+          "$CM_BUILD_DIR/dotnet/dotnet" --info
+      - name: Install MAUI Android workload and Android 36 SDK
+        script: |
+          export JAVA_HOME=$(/usr/libexec/java_home -v 17)
+          export PATH="$CM_BUILD_DIR/dotnet:$JAVA_HOME/bin:$PATH"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          dotnet workload install maui-android
+          SDKMANAGER=$(find "$ANDROID_SDK_ROOT" -path "*cmdline-tools*/bin/sdkmanager" | head -n 1)
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" --licenses || true
+          "$SDKMANAGER" --sdk_root="$ANDROID_SDK_ROOT" "platforms;android-36" "build-tools;36.0.0" "platform-tools"
+      - name: Build Android APK
+        script: |
+          export JAVA_HOME=$(/usr/libexec/java_home -v 17)
+          export PATH="$CM_BUILD_DIR/dotnet:$JAVA_HOME/bin:$PATH"
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}"
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          cd QrSortable
+          dotnet restore QrSortable.csproj -p:TargetFramework=net9.0-android
+          dotnet build QrSortable.csproj -f net9.0-android -c Debug --no-restore -p:AndroidPackageFormats=apk -p:AndroidKeyStore=false -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=true -p:MollieApiKey=$MOLLIE_TEST_API_KEY
+    artifacts:
+      - QrSortable/bin/Debug/net9.0-android/*.apk
+      - QrSortable/bin/Debug/net9.0-android/**/*.apk

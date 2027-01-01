@@ -44,6 +44,10 @@
             // If a permission request is already running, reuse it
             if (_taskCompletionSource != null && !_taskCompletionSource.Task.IsCompleted)
             {
+                var runningFinished = await Task.WhenAny(
+                    _taskCompletionSource.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+                if (runningFinished != _taskCompletionSource.Task)
+                    return PermissionStatus.Unknown;
                 var runningResult = await _taskCompletionSource.Task;
                 return runningResult.ContainsKey(permission)
                     ? runningResult[permission]
@@ -58,9 +62,9 @@
             if (currentActivity == null)
                 return PermissionStatus.Unknown;
 
-            // Create new task source (NO cancel anymore)
             _taskCompletionSource =
-                new TaskCompletionSource<Dictionary<Permission, PermissionStatus>>();
+                new TaskCompletionSource<Dictionary<Permission, PermissionStatus>>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
 
             _mauiEssentialsWrapper.RunOnMainThread(() =>
             {
@@ -69,6 +73,15 @@
                     permissionNames.ToArray(),
                     PermissionsCode);
             });
+
+            // Never hang forever if the permission callback never arrives.
+            var finished = await Task.WhenAny(
+                _taskCompletionSource.Task, Task.Delay(TimeSpan.FromSeconds(60)));
+            if (finished != _taskCompletionSource.Task)
+            {
+                _taskCompletionSource.TrySetCanceled();
+                return PermissionStatus.Unknown;
+            }
 
             var result = await _taskCompletionSource.Task;
 

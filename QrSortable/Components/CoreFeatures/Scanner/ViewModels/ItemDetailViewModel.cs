@@ -46,6 +46,10 @@
         private Guid _storageUpdateItemId;
         private bool _isClosing;
         private readonly SemaphoreSlim _saveSemaphore = new(1, 1);
+        // Guards item-photo capture: ForceFrameCapture can emit repeated
+        // frames; accept exactly one, and never leave the capture tap
+        // silently doing nothing (timeout -> visible alert + reset).
+        private bool _capturePending;
 
         /// <summary>
         /// A collection of images associated with the storage entry.
@@ -260,6 +264,7 @@
             IsCameraEnabled = true;
             IsCameraCapture = false;
             IsCameraCaptureVisable = false;
+            _capturePending = false;
         }
 
         public override void ViewDisappearing()
@@ -280,13 +285,32 @@
                     AppResources.Dialog_OK_Text);
                 return;
             }
+            if (_capturePending)
+                return;
 
+            _capturePending = true;
+            // Toggle edge so the library always sees a fresh request.
+            IsCameraCapture = false;
             IsCameraCapture = true;
+
+            // Visible feedback instead of silent nothing if no frame
+            // arrives (e.g. camera stalled): alert + reset so the user
+            // can tap capture again or use gallery upload.
+            await Task.Delay(TimeSpan.FromSeconds(6));
+            if (_capturePending)
+            {
+                _capturePending = false;
+                IsCameraCapture = false;
+                await DialogService.ShowAlertDialog(AppResources.ItemDetailViewModel_NotCapture,
+                    AppResources.Dialog_OK_Text);
+            }
         });
 
         public AsyncRelayCommand<object> ImageCapturedCommand => new AsyncRelayCommand<object>(async (image) =>
         {
             if (!IsCameraEnabled) return;
+            if (!_capturePending) return; // duplicate forced frame
+            _capturePending = false;
 
             if (image is PlatformImage platformImage)
             {
@@ -333,6 +357,8 @@
             else
             {
                 Console.WriteLine("ItemDetailViewModel: Invalid image data. Expected a PlatformImage.");
+                await DialogService.ShowAlertDialog(AppResources.ItemDetailViewModel_NotCapture,
+                    AppResources.Dialog_OK_Text);
             }
 
             IsCameraCapture = IsCameraCaptureVisable = false;
@@ -361,6 +387,8 @@
                     return;
                 }
 
+                IsCameraCapture = false;
+                _capturePending = false;
                 IsCameraEnabled = IsCameraCaptureVisable = true;
             }
 

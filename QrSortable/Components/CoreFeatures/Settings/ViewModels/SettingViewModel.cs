@@ -94,6 +94,9 @@
             await DialogService.ShowActivityIndicatorAndReturnResult(AppResources.Dialog_Processing, async () =>
             {
                 var result = await _generalDatabaseSynchronizationManager.DeleteDataFromBackendAsync();
+                await _toast.DisplayToast(result
+                    ? AppResources.SettingViewModel_DataSync
+                    : AppResources.SettingViewModel_FailedDataSync);
                 return result;
             });
 

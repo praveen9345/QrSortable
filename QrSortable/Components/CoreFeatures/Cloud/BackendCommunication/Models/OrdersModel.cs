@@ -1,6 +1,6 @@
 ﻿namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication.Models
 {
-    using Google.Cloud.Firestore;
+    using QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy;
 
     /// <summary>
     /// Firestore persistence model for Orders.

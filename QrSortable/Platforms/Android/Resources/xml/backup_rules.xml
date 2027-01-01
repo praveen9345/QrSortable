@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup (Android 11 and below): a reinstall must behave as a first
+     install (splash -> Select Language -> Home), so onboarding state is
+     never restored. OnboardingProgress lives in the main SQLite database
+     together with user data and cannot be excluded table-by-table, so the
+     databases and shared preferences are excluded from cloud backup.
+     Trade-off: local data is not auto-restored after reinstall; in-place
+     upgrades are unaffected (data stays on device). -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="." />
+    <exclude domain="file" path="QrSortable.sqlite3" />
+    <exclude domain="file" path="QrSortableBackend.sqlite3" />
+    <exclude domain="database" path="QrSortable.sqlite3" />
+    <exclude domain="database" path="QrSortableBackend.sqlite3" />
+</full-backup-content>

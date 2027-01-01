@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.DataManagement.General
+namespace QrSortable.Components.CoreFeatures.DataManagement.General
 {
     using System;
     using System.Threading.Tasks;
@@ -40,6 +40,10 @@
       /// <param name="multiuserId">..........................</param>
       /// <returns></returns>
         Task<bool> UpdateTheMultiuserIdAsync(string multiuserId);
+
+        /// Idempotent self-heal: existing id preserved, else generate +
+        /// persist + verify short QS-####-#####. Throws if not persisted.
+        Task<string> EnsureMultiuserIdAsync(Func<Task<string>> candidateProvider = null);
 
         /// <summary>
         ///     Updates whether the backend is used or not.

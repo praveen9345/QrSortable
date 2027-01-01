@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.Onboarding.ViewModels
+namespace QrSortable.Components.CoreFeatures.Onboarding.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -57,6 +57,63 @@
         [ObservableProperty]
         private string _multiuserId;
 
+        partial void OnMultiuserIdChanged(string value)
+        {
+            OnPropertyChanged(nameof(MultiuserIdDisplay));
+            OnPropertyChanged(nameof(MultiuserIdFontSize));
+        }
+
+        // Short ids (QS-####-#####) display as-is, original look. Legacy
+        // long ids (QS-<32 hex>, existing users) display grouped in 4s
+        // so they wrap inside the screen instead of overflowing/clipping.
+        // Copy/Share always use the raw ungrouped MultiuserId.
+        public string MultiuserIdDisplay => FormatMultiuserIdForDisplay(MultiuserId);
+
+        public double MultiuserIdFontSize =>
+            string.IsNullOrWhiteSpace(MultiuserId) || MultiuserId.Trim().Length <= 13 ? 32 : 20;
+
+        public static string FormatMultiuserIdForDisplay(string multiuserId)
+        {
+            if (string.IsNullOrWhiteSpace(multiuserId))
+                return string.Empty;
+            var id = multiuserId.Trim().ToUpperInvariant();
+            // Short original id QS-####-##### is 13 chars: show exactly
+            // as-is. Only legacy long ids get grouped in 4s.
+            if (id.Length <= 13)
+                return id;
+            var body = id.StartsWith("QS-") ? id.Substring(3).Replace("-", string.Empty) : id.Replace("-", string.Empty);
+            var groups = new System.Collections.Generic.List<string>();
+            for (int i = 0; i < body.Length; i += 4)
+                groups.Add(body.Substring(i, System.Math.Min(4, body.Length - i)));
+            return "QS-" + string.Join("-", groups);
+        }
+
+        // Accept QS-####-#####, 9 plain digits, and grouped/raw legacy
+        // long ids (QS-XXXX-... or QS-<32 hex>); return canonical form.
+        public static string NormalizeMultiuserIdInput(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return string.Empty;
+            var cleaned = input.Trim().ToUpperInvariant().Replace(" ", string.Empty);
+            bool AllDigits(string s) => s.Length > 0 && s.All(char.IsDigit);
+            bool AllHex(string s) => s.Length > 0 && s.All(c => char.IsDigit(c) || (c >= 'A' && c <= 'F'));
+
+            if (cleaned.Length == 9 && AllDigits(cleaned))
+                return $"QS-{cleaned.Substring(0, 4)}-{cleaned.Substring(4, 5)}";
+
+            var parts = cleaned.Split('-');
+            if (parts.Length == 3 && parts[0] == "QS" && parts[1].Length == 4 && parts[2].Length == 5
+                && AllDigits(parts[1]) && AllDigits(parts[2]))
+                return cleaned;
+
+            var body = cleaned.StartsWith("QS-") ? cleaned.Substring(3).Replace("-", string.Empty)
+                : cleaned.Replace("-", string.Empty);
+            if (body.Length == 32 && AllHex(body))
+                return "QS-" + body;
+
+            return cleaned;
+        }
+
         /// <summary>
         /// Represents the currently multiuser id input in the application.
         /// </summary>
@@ -78,12 +135,18 @@
         public async override void ViewAppearing()
         {
             base.ViewAppearing();
-
-            MultiuserId = (await _generalInformationManager.GetGeneralInformationAsync()).MultiUserId;
-
-            if ((await _generalInformationManager.GetGeneralInformationAsync()).IsBackendUsed)
+            try
             {
-                IsMultiuserFunctionalityEnabled = true;
+                // Self-heal: never show a blank Multiuser Id.
+                MultiuserId = await _generalInformationManager.EnsureMultiuserIdAsync();
+                var info = await _generalInformationManager.GetGeneralInformationAsync();
+                if (info.IsBackendUsed)
+                    IsMultiuserFunctionalityEnabled = true;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Onboarding ViewAppearing failed: {ex.Message}");
+                await _toastService.DisplayToast("Multiuser Id could not be created. Please restart the app.");
             }
         }
 
@@ -102,9 +165,31 @@
 
         public AsyncRelayCommand CopyMultiuserCodeCommand => new AsyncRelayCommand(async () =>
         {
-            await Clipboard.Default.SetTextAsync(MultiuserId);
-            await _toastService.DisplayToast(AppResources.OnboardingViewModel_ClipboardText);
+            try
+            {
+                await Clipboard.Default.SetTextAsync(MultiuserId);
+                await _toastService.DisplayToast(AppResources.OnboardingViewModel_ClipboardText);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Copy MultiuserId failed: {ex.Message}");
+            }
+        });
 
+        public AsyncRelayCommand ShareMultiuserCodeCommand => new AsyncRelayCommand(async () =>
+        {
+            try
+            {
+                await Share.Default.RequestAsync(new ShareTextRequest
+                {
+                    Title = "Multiuser Id",
+                    Text = MultiuserId
+                });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Share MultiuserId failed: {ex.Message}");
+            }
         });
 
 
@@ -143,7 +228,7 @@
 
         public AsyncRelayCommand DoneCommand => new AsyncRelayCommand(async () =>
         {
-            var multiuserIdInput = MultiuserIdInput?.Trim().ToUpperInvariant();
+            var multiuserIdInput = NormalizeMultiuserIdInput(MultiuserIdInput);
 
             if (string.IsNullOrWhiteSpace(multiuserIdInput))
             {
@@ -152,6 +237,24 @@
 
                 if(!confirmMessage)
                 {
+                    // Self-heal own id before subscription/success;
+                    // visible error, never success with a blank id.
+                    try { MultiuserId = await _generalInformationManager.EnsureMultiuserIdAsync(); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"EnsureMultiuserId failed: {ex.Message}");
+                        await DialogService.ShowAlertDialog(AppResources.Dialog_Error,
+                            "Multiuser Id could not be created. Please restart the app and try again.",
+                            AppResources.Dialog_OK_Text);
+                        return;
+                    }
+                    if (string.IsNullOrWhiteSpace(MultiuserId))
+                    {
+                        await DialogService.ShowAlertDialog(AppResources.Dialog_Error,
+                            "Multiuser Id is missing. Please restart the app and try again.",
+                            AppResources.Dialog_OK_Text);
+                        return;
+                    }
                     if (!await EnsureSubscriptionAsync())
                         return;
 

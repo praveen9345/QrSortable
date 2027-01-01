@@ -22,12 +22,13 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <!--  Camera view  -->
+            <!--  Camera view. ForceFrameCapture: capture item photo even with no barcode in frame (library otherwise only captures frames containing a barcode, so capture tap silently did nothing).  -->
             <scanner:CameraView
                 x:Name="cameraView"
                 Grid.Row="0"
                 CameraEnabled="{Binding IsCameraEnabled}"
                 CaptureNextFrame="{Binding IsCameraCapture}"
+                ForceFrameCapture="True"
                 CaptureQuality="High"
                 IsVisible="{Binding IsCameraCaptureVisable}"
                 OnImageCapturedCommand="{Binding ImageCapturedCommand}"

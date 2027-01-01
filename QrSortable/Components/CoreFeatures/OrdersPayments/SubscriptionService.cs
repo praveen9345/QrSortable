@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.OrdersPayments
+namespace QrSortable.Components.CoreFeatures.OrdersPayments
 {
     using Mollie.Api.Models.Payment.Response;
     using QrSortable.Components.CoreFeatures.Cloud;
@@ -20,6 +20,7 @@
         private readonly ISharedMethodService _sharedMethodService;
         private readonly IConnectivityService _connectivityService;
         private readonly IBackendDatabaseHelper _backendDatabaseHelper;
+        private readonly IGeneralInformationManager _generalInformationManager;
 
         private SubscriptionEntity? _subscription;
 
@@ -28,7 +29,7 @@
         public SubscriptionService(IMollieService mollieService, IDatabaseManager databaseManager,
             IToastService toastService, IBackendCommunicationService backendCommunicationService,
             IConnectivityService connectivityService, IBackendDatabaseHelper backendDatabaseHelper,
-           ISharedMethodService sharedMethodService)
+           ISharedMethodService sharedMethodService, IGeneralInformationManager generalInformationManager)
         {
             _mollieService = mollieService;
             _databaseManager = databaseManager;
@@ -37,6 +38,7 @@
             _connectivityService = connectivityService;
             _backendDatabaseHelper = backendDatabaseHelper;
             _sharedMethodService = sharedMethodService;
+            _generalInformationManager = generalInformationManager;
         }
 
         public async Task LoadAsync()
@@ -68,10 +70,19 @@
 
         public async Task FinalizeSubscriptionAsync(string email, string currency, decimal amount)
         {
+            // Blank id must self-heal before any backend write; throws
+            // visibly instead of writing an orphan subscription doc.
+            await _generalInformationManager.EnsureMultiuserIdAsync();
+            // Premium includes cloud/multiuser: backend toggle auto ON.
+            await _generalInformationManager.UpdateIsBackendUsedAsync(true);
+
             if (_subscription?.IsSubscribed == true)
             {
+                // Repair backend doc under the real id (upsert keyed by
+                // CustomerId/MultiuserId) instead of skipping forever.
                 Console.WriteLine(
-                    "[SubscriptionService] Already subscribed locally, skipping finalization.");
+                    "[SubscriptionService] Already subscribed locally, repairing backend subscription doc.");
+                await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
                 return;
             }
 
@@ -86,20 +97,43 @@
             _subscription.SubscriptionId = subscription.Id ?? string.Empty;
             _subscription.Email = email ?? string.Empty;
 
-            if (_subscription.ID == 0)
-            {
-                SaveToTheDatabaseAndSendToBackendAsync(_subscription);
-            }
-            else
-            {
-                UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
-            }
+            bool backendOk = _subscription.ID == 0
+                ? await SaveToTheDatabaseAndSendToBackendAsync(_subscription)
+                : await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
+            if (!backendOk)
+                await _toastService.DisplayToast(
+                    "Premium active. Cloud sync pending, will retry automatically.");
 
         }
 
         public async Task<PaymentResponse> GetPaymentStatusAsync(string paymentId)
         {
             return await _mollieService.GetPaymentStatusAsync(paymentId);
+        }
+
+        /// <summary>
+        /// Upserts the local subscription (active or cancelled) to
+        /// Firestore under the real MultiuserId. Called on startup,
+        /// sync button and premium-active so a missing/orphan backend
+        /// doc self-heals. Never silent: false = queued for retry.
+        /// </summary>
+        public async Task<bool> SyncSubscriptionToBackendAsync()
+        {
+            if (_subscription == null) await LoadAsync();
+            if (_subscription == null ||
+                (string.IsNullOrWhiteSpace(_subscription.CustomerId) &&
+                 string.IsNullOrWhiteSpace(_subscription.Email)))
+                return true; // nothing ever subscribed
+            await _generalInformationManager.EnsureMultiuserIdAsync();
+            if (_subscription.IsSubscribed)
+                await _generalInformationManager.UpdateIsBackendUsedAsync(true);
+            if (!await _connectivityService.CheckInternetConnectionAvailableAsync())
+            {
+                var dto = _backendDatabaseHelper.CreatDtoSubscriptionBackendData(_subscription, "true");
+                _backendDatabaseHelper.SaveToTheBackendAsync(dto);
+                return false;
+            }
+            return await _backendCommunicationService.UpdateAsync(_subscription);
         }
 
         public async Task CancelSubscriptionAsync()
@@ -117,10 +151,12 @@
 
             _subscription.IsSubscribed = false;
 
-            UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
+            if (!await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription))
+                await _toastService.DisplayToast(
+                    "Subscription cancelled. Cloud update pending, will retry automatically.");
         }
 
-        private async void SaveToTheDatabaseAndSendToBackendAsync(DatabaseEntry backendData)
+        private async Task<bool> SaveToTheDatabaseAndSendToBackendAsync(DatabaseEntry backendData)
         {
             _databaseManager.BeginTransaction();
             var addedItem = await _databaseManager.AddAsync(backendData);
@@ -132,21 +168,15 @@
                 {
                     var dto = _backendDatabaseHelper.CreatDtoSubscriptionBackendData(backendData, "false");
                     _backendDatabaseHelper.SaveToTheBackendAsync(dto);
+                    return false; // queued for retry
                 }
-                else
-                {
-                    await _backendCommunicationService.InsertAsync(backendData);
-                }
-                return;
+                return await _backendCommunicationService.InsertAsync(backendData);
             }
-            else
-            {
-                _databaseManager.Rollback();
-                return;
-            }
+            _databaseManager.Rollback();
+            return false;
         }
 
-        private async void UpdateDatabaseAndSubscriptionInBackendAsync(DatabaseEntry backendData)
+        private async Task<bool> UpdateDatabaseAndSubscriptionInBackendAsync(DatabaseEntry backendData)
         {
             var updatedItem = await _databaseManager.UpdateAsync(backendData);
 
@@ -156,13 +186,12 @@
                 {
                     var dto = _backendDatabaseHelper.CreatDtoSubscriptionBackendData(backendData, "true");
                     _backendDatabaseHelper.SaveToTheBackendAsync(dto);
+                    return false; // queued for retry
                 }
-                else
-                {
-                    await _backendCommunicationService.UpdateAsync(backendData);
-                }
-                
+                return await _backendCommunicationService.UpdateAsync(backendData);
             }
+            // Local row missing (e.g. never saved): still upsert backend.
+            return await _backendCommunicationService.UpdateAsync(backendData);
         }
     }
 }

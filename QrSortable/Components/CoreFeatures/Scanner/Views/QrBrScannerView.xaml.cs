@@ -31,6 +31,8 @@
 
         private void OnFlashOnOffButtonClicked(object sender, EventArgs e)
         {
+          try
+          {
             _viewModel.IsFlashOn = !_viewModel.IsFlashOn;
             if (_viewModel.IsFlashOn)
             {
@@ -40,6 +42,11 @@
             {
                 _viewModel.CurrentGlyph = _viewModel.FlashOffGlyph;
             }
+          }
+          catch (Exception ex)
+          {
+              Console.WriteLine($"QrBrScannerView: Flash toggle failed: {ex}");
+          }
         }
     }
 }

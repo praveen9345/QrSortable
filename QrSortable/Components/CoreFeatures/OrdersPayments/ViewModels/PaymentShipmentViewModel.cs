@@ -108,7 +108,7 @@
             _backendDatabaseManager = backendDatabaseManager;
             _mauiEssentialsWrapper = mauiEssentialsWrapper;
 
-            SelectedCurrencyItem = CurrencyItem[0];
+            SelectedCurrencyItem = CurrencyItem.Contains(Preferences.Get("SelectedCurrencyItem", CurrencyItem[0])) ? Preferences.Get("SelectedCurrencyItem", CurrencyItem[0]) : CurrencyItem[0];
         }
 
         /// <summary>
@@ -207,6 +207,8 @@
         /// </summary>
         partial void OnSelectedCurrencyItemChanged(string value)
         {
+            if (!string.IsNullOrWhiteSpace(value))
+                Preferences.Set("SelectedCurrencyItem", value);
             UpdateTotalAmount();
         }
 

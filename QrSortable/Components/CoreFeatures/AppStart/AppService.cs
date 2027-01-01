@@ -3,6 +3,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
     using QrSortable.Components.CoreFeatures.DataManagement;
     using QrSortable.Components.CoreFeatures.DataManagement.Backend;
     using QrSortable.Components.CoreFeatures.DataManagement.General;
+    using QrSortable.Components.CoreFeatures.Cloud.BackendCommunication;
     using QrSortable.Components.CoreFeatures.DataManagement.General.Models;
     using QrSortable.Components.CoreFeatures.Onboarding.Views;
     using QrSortable.Components.CoreFeatures.Settings;
@@ -34,6 +35,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
 
         private bool _initialized;
         private readonly SemaphoreSlim _startupSemaphore = new(1, 1);
+        private int _firstNavigationClaimed;
 
         /// <summary>
         ///     Initializes the application.
@@ -68,16 +70,52 @@ namespace QrSortable.Components.CoreFeatures.AppStart
         public async Task OnStartAsync()
         {
             _logger.Log("OnStartAsync START");
+            var splashStarted = DateTime.UtcNow;
 
             await EnsureInitializedAsync();
 
             _logger.Log("EnsureInitializedAsync completed");
 
-            await NavigateToFirstViewModelAsync();
+            // Keep the branded splash (MainPage logo) visible briefly so the
+            // first-install flow is splash -> Select Language -> Home, never
+            // a flash straight to Home. 1.2s total keeps old users snappy.
+            var splashElapsed = DateTime.UtcNow - splashStarted;
+            var splashMinimum = TimeSpan.FromMilliseconds(1200);
+            if (splashElapsed < splashMinimum)
+                await Task.Delay(splashMinimum - splashElapsed);
+
+            await NavigateToFirstViewAsync();
 
             _logger.Log("NavigateToFirstViewModelAsync completed");
 
             _logger.Log("OnStartAsync END");
+        }
+
+        /// <summary>
+        /// Deterministic first-screen routing, also used by the App startup
+        /// safety net on timeout/exception: NotStarted -> Select Language,
+        /// Started/Completed -> Home. Only the first call navigates, so a
+        /// late-finishing startup can never double-navigate. If onboarding
+        /// state cannot be read, Select Language is the safe fallback
+        /// (selecting a language goes Home; no data is touched).
+        /// </summary>
+        public async Task NavigateToFirstViewAsync()
+        {
+            if (Interlocked.Exchange(ref _firstNavigationClaimed, 1) == 1)
+            {
+                _logger.Log("First navigation already claimed - skipping");
+                return;
+            }
+
+            try
+            {
+                await NavigateToFirstViewModelAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogException(ex);
+                await _navigationService.Navigate<SelectLanguageView>(false);
+            }
         }
 
         /// <summary>
@@ -104,7 +142,9 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 await ResetStorageAndDatabaseAfterReinstallAsync();
                 _logger.Log("ResetStorage END");
 
-                _generalInformationManager.ResetGeneralInformation();
+                // Self-heal blank MultiUserId every startup (existing
+                // preserved); initialization completes only after this.
+                await _generalInformationManager.EnsureMultiuserIdAsync(GenerateUniqueMultiuserIdAsync);
 
                 _logger.Log("SetLanguage START");
                 await SetLanguageAsync();
@@ -200,45 +240,93 @@ namespace QrSortable.Components.CoreFeatures.AppStart
 
             if (isFirstRun || needsMultiuserId)
             {
-                // Mark as initialized
-                Preferences.Set("AppInitialized", true);
 
-                if (isFirstRun)
+                // Upgrade safety: if a database with an existing MultiuserId
+                // survived (in-place upgrade, backup restore) but Preferences
+                // did not, this is an existing user - never wipe their data.
+                bool hasExistingData = !string.IsNullOrWhiteSpace(generalInfo?.MultiUserId)
+                    || await HasAnyExistingUserDataAsync();
+                if (isFirstRun && !hasExistingData)
                 {
                     // Only clear on true first run
                     _mauiEssentialsWrapper.ClearSecureStorage();
                     await _databaseManager.ClearDatabaseAsync();
+                    // Drop cached entity wiped by the clear, else later
+                    // updates hit a deleted row and the id is lost.
+                    _generalInformationManager.ResetGeneralInformation();
                 }
 
                 // Set initial onboarding state (only if not already set)
-                if (generalInfo == null || generalInfo.OnboardingProgress == OnboardingProgress.NotStarted || isFirstRun)
+                if (generalInfo == null || generalInfo.OnboardingProgress == OnboardingProgress.NotStarted || (isFirstRun && !hasExistingData))
                 {
                     await _generalInformationManager.UpdateOnboardingProgressAsync(OnboardingProgress.NotStarted);
                 }
 
-                // Generate multiuser ID if missing
-                if (needsMultiuserId)
-                {
-                    await _generalInformationManager.UpdateTheMultiuserIdAsync(GenerateMultiuserId());
-                }
+                // Generate + persist + verify id; AppInitialized only
+                // after it is stored so failure retries next launch.
+                await _generalInformationManager.EnsureMultiuserIdAsync(GenerateUniqueMultiuserIdAsync);
+                Preferences.Set("AppInitialized", true);
             }
         }
 
 
-        private string GenerateMultiuserId()
+        // Upgrade safety: any surviving user row means existing user.
+        // On any doubt return true - never wipe data we cannot inspect.
+        private async Task<bool> HasAnyExistingUserDataAsync()
         {
-            string seg1 = GenerateNumber(4);
-            string seg2 = GenerateNumber(5);
-
-            return $"QS-{seg1}-{seg2}";
+            try
+            {
+                return (await _databaseManager.GetListAsync<StorageEntry>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<YoursOrderData>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<AddToBasketData>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<SubscriptionEntity>())?.Count > 0;
+            }
+            catch { return true; }
         }
 
-        private static string GenerateNumber(int digits)
+        private string GenerateMultiuserId()
         {
-            Random random = new Random();
-            int max = (int)Math.Pow(10, digits);
-            int min = max / 10;
-            return random.Next(min, max).ToString();
+            // Original short format QS-####-##### (user decision 2027-01-01,
+            // easy to read/share/type). Cryptographic RNG; first digit of
+            // each segment is non-zero, exactly like the original ids.
+            // RESIDUAL RISK (accepted by user after warning): ~810M
+            // possibilities is guessable/enumerable while Firestore rules
+            // are public - see docs/FIREBASE-SECURITY.md. Existing long
+            // (QS-<32 hex>) and short ids are preserved unchanged; a new
+            // id is generated only when MultiUserId is missing.
+            int first = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1000, 10000);
+            int second = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000, 100000);
+            return $"QS-{first}-{second}";
+        }
+
+        // Collision safety for the short id space: when online, check
+        // Firestore (StorageEntries/Orders/Subscriptions) and regenerate
+        // on a hit, bounded retries. Offline/timeout/error accepts the
+        // candidate - onboarding must never block indefinitely. A user
+        // whose id has no cloud documents yet cannot be detected.
+        private async Task<string> GenerateUniqueMultiuserIdAsync()
+        {
+            string candidate = GenerateMultiuserId();
+            try
+            {
+                var backend = ServiceHelper.GetService<IBackendCommunicationService>();
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    var check = backend.IsMultiuserIdInUseAsync(candidate);
+                    var finished = await Task.WhenAny(check, Task.Delay(TimeSpan.FromSeconds(4)));
+                    if (finished != check)
+                        break; // timeout: accept candidate, never block first install
+                    bool? inUse = await check;
+                    if (inUse != true)
+                        break; // false = free, null = unknown/offline: accept
+                    candidate = GenerateMultiuserId();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogException(ex);
+            }
+            return candidate;
         }
 
         /// <summary>

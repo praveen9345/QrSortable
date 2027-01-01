@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.DataManagement.General
+namespace QrSortable.Components.CoreFeatures.DataManagement.General
 {
     using System;
     using System.Threading;
@@ -30,7 +30,17 @@
         /// <returns>An awaitable task.</returns>
         public async Task ExecuteAsync(CancellationToken cancellationToken)
         {
-            _taskCompletionSource.SetResult(await _databaseOperationAsync(cancellationToken));
+            // Never leave the caller hanging: propagate failures to the TCS.
+            // Previously an exception here meant tcs.Task never completed
+            // and startup froze on the splash screen forever.
+            try
+            {
+                _taskCompletionSource.TrySetResult(await _databaseOperationAsync(cancellationToken));
+            }
+            catch (Exception ex)
+            {
+                _taskCompletionSource.TrySetException(ex);
+            }
         }
     }
 }

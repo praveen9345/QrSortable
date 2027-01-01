@@ -89,7 +89,16 @@
 
         public string GetCurrencySymbol(string languageCode)
         {
-            return (languageCode == "en")? "$" : "€";    
+            // Symbol follows the user's selected checkout currency
+            // (Euro default), never the UI language: English UI must
+            // not show $ while checkout charges €.
+            var selected = Preferences.Get("SelectedCurrencyItem", "Euro(€)");
+            return selected switch
+            {
+                "USD($)" => "$",
+                "GBP(£)" => "£",
+                _ => "€"
+            };
         }
 
         /// <summary>

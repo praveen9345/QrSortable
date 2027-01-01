@@ -18,6 +18,16 @@
             BindingContext = viewModel;
 
         }
+
+        private void OnNavigating(object sender, WebNavigatingEventArgs e)
+        {
+            if (BindingContext is WebViewModel vm) vm.IsLoading = true;
+        }
+
+        private void OnNavigated(object sender, WebNavigatedEventArgs e)
+        {
+            if (BindingContext is WebViewModel vm) vm.IsLoading = false;
+        }
        
     }
 }

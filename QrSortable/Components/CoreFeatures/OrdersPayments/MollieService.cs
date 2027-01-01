@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.OrdersPayments
+namespace QrSortable.Components.CoreFeatures.OrdersPayments
 {
     using Mollie.Api.Client;
     using Mollie.Api.Models;
@@ -10,24 +10,42 @@
     using Mollie.Api.Models.Subscription.Response;
     using QrSortable.Components.CoreFeatures.OrdersPayments.Constants;
     using System.Globalization;
+    using System.Reflection;
 
     public class MollieService : IMollieService
     {
-        private readonly PaymentClient _paymentClient;
-        private readonly CustomerClient _customerClient;
-        private readonly SubscriptionClient _subscriptionClient;
-        private readonly MandateClient _mandateClient;
-
-        private static readonly string MOLLIE_TEST_API_KEY = "live_uJFHu2bBnBtMcdSW6Aa8TxjvJpGnHJ";
-        //private static readonly string MOLLIE_TEST_API_KEY = "test_tz55vhktCjqqtdJcRW3afauehgqDbS";
-
-        public MollieService()
+        // Lazy: constructing this service (via SubscriptionService at
+        // startup) must never crash the app for existing users if a
+        // build is missing its key; only payment use may fail.
+        private PaymentClient _paymentClientBacking;
+        private CustomerClient _customerClientBacking;
+        private SubscriptionClient _subscriptionClientBacking;
+        private MandateClient _mandateClientBacking;
+        private PaymentClient _paymentClient => _paymentClientBacking ??= new PaymentClient(RequireKey());
+        private CustomerClient _customerClient => _customerClientBacking ??= new CustomerClient(RequireKey());
+        private SubscriptionClient _subscriptionClient => _subscriptionClientBacking ??= new SubscriptionClient(RequireKey());
+        private MandateClient _mandateClient => _mandateClientBacking ??= new MandateClient(RequireKey());
+        private static string RequireKey()
         {
-            _paymentClient = new PaymentClient(MOLLIE_TEST_API_KEY);
-            _customerClient = new CustomerClient(MOLLIE_TEST_API_KEY);
-            _subscriptionClient = new SubscriptionClient(MOLLIE_TEST_API_KEY);
-            _mandateClient = new MandateClient(MOLLIE_TEST_API_KEY);
+            if (string.IsNullOrWhiteSpace(MOLLIE_API_KEY))
+                throw new InvalidOperationException("Mollie API key not configured for this build.");
+            if (MOLLIE_TEST_MODE && !MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
+                throw new InvalidOperationException("TEST MODE build requires a Mollie test_ key; live key rejected.");
+            if (!MOLLIE_TEST_MODE && MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
+                throw new InvalidOperationException("Production build must not use a Mollie test_ key.");
+            return MOLLIE_API_KEY;
         }
+
+        // Key injected at build time via -p:MollieApiKey=... (CI secret), never committed.
+        // Test builds pass -p:MollieTestMode=true + test_ key; live_ keys rejected there.
+        private static string GetAssemblyMetadata(string key) =>
+            typeof(MollieService).Assembly.GetCustomAttributes<System.Reflection.AssemblyMetadataAttribute>()
+                .FirstOrDefault(a => a.Key == key)?.Value ?? string.Empty;
+        private static readonly string MOLLIE_API_KEY = GetAssemblyMetadata("MollieApiKey");
+        private static readonly bool MOLLIE_TEST_MODE =
+            string.Equals(GetAssemblyMetadata("MollieTestMode"), "true", StringComparison.OrdinalIgnoreCase);
+
+        public MollieService() { }
 
         // --------------- One-time Payment ----------------
         public async Task<PaymentResponse> CreatePaymentAsync(decimal amount, string currency, string paymentMethod, string description, string customerEmail = null)

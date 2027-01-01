@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: cloud backup excludes onboarding state (see backup_rules.xml
+     for rationale/trade-off); direct device-to-device transfer keeps
+     everything so a new phone retains user data and onboarding state. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="file" path="QrSortable.sqlite3" />
+        <exclude domain="file" path="QrSortableBackend.sqlite3" />
+        <exclude domain="database" path="QrSortable.sqlite3" />
+        <exclude domain="database" path="QrSortableBackend.sqlite3" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="root" path="." />
+        <include domain="file" path="." />
+        <include domain="database" path="." />
+        <include domain="sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

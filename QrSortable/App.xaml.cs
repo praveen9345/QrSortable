@@ -1,9 +1,12 @@
-﻿namespace QrSortable
+namespace QrSortable
 {
     using CommunityToolkit.Mvvm.Messaging;
     using QrSortable.Components.CoreFeatures.AppStart;
     using QrSortable.Components.Logging;
+    using QrSortable.Components.PlatformUtils;
+    using QrSortable.Components.UiFunctionality.Navigation;
     using QrSortable.Components.UiFunctionality.Navigation.Helper;
+    using QrSortable.Components.UiFunctionality.Navigation.Views;
 
     /// <summary>
     /// Cross-platform application entry.
@@ -85,7 +88,22 @@
 
                     _logger.Log("Before OnStartAsync");
 
-                    await _appService.OnStartAsync();
+                    // Splash safety net: Android shows MainPage (logo, no
+                    // button) until startup navigates away, so a hung or
+                    // failed startup must never strand the user there.
+                    var startup = _appService.OnStartAsync();
+                    var finished = await Task.WhenAny(startup, Task.Delay(TimeSpan.FromSeconds(30)));
+                    if (finished != startup)
+                    {
+                        // Route by onboarding state (first install must see
+                        // Select Language), never straight to Home.
+                        _logger.Log("OnStartAsync timeout - routing to first view");
+                        await _appService.NavigateToFirstViewAsync();
+                    }
+                    else
+                    {
+                        await startup; // surface any startup exception
+                    }
 
                     _logger.Log("After OnStartAsync");
                 });
@@ -95,6 +113,12 @@
             catch (Exception ex)
             {
                 _logger.LogException(ex);
+                try
+                {
+                    await MainThread.InvokeOnMainThreadAsync(async () =>
+                        await _appService.NavigateToFirstViewAsync());
+                }
+                catch { /* already navigated / shell not ready */ }
             }
         }
 
