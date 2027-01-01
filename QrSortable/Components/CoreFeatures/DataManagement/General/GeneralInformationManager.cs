@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.DataManagement.General
+namespace QrSortable.Components.CoreFeatures.DataManagement.General
 {
     using Models;
     using QrSortable.Components.CoreFeatures.Settings.Models;
@@ -15,6 +15,7 @@
         private readonly IDatabaseManager _databaseManager;
         private GeneralInformation _generalInformation;
         private bool _wasGeneralInformationUpdated;
+        private readonly System.Threading.SemaphoreSlim _ensureIdSemaphore = new(1, 1);
 
         /// <summary>
         ///     Initializes a new instance of the general information manager class.
@@ -154,12 +155,79 @@
 
             if (updatedEntity != null)
             {
+                _generalInformation = generalInformation;
                 _wasGeneralInformationUpdated = true;
                 return true;
             }
 
+            // Row wiped by ClearDatabaseAsync while cached: EF update
+            // hits 0 rows. Re-insert instead of silently losing the id.
+            var existing = await _databaseManager.GetListAsync<GeneralInformation>()
+                ?? new System.Collections.Generic.List<GeneralInformation>();
+            if (generalInformation.ID != 0 && existing.Any(e => e.ID == generalInformation.ID))
+                return false;
+            generalInformation.ID = 0;
+            var added = await _databaseManager.AddAsync(generalInformation);
+            if (added != null)
+            {
+                _generalInformation = generalInformation;
+                _wasGeneralInformationUpdated = true;
+                return true;
+            }
             return false;
         }
 
+
+        public async Task<string> EnsureMultiuserIdAsync(Func<Task<string>> candidateProvider = null)
+        {
+            await _ensureIdSemaphore.WaitAsync();
+            try
+            {
+                // Fresh read, never trust cache (blank-id bug: cache held
+                // a row deleted by ClearDatabaseAsync).
+                var rows = await _databaseManager.GetListAsync<GeneralInformation>()
+                    ?? new System.Collections.Generic.List<GeneralInformation>();
+                var best = rows
+                    .OrderByDescending(e => !string.IsNullOrWhiteSpace(e.MultiUserId))
+                    .ThenByDescending(e => e.OnboardingProgress == OnboardingProgress.OnboardingCompleted)
+                    .FirstOrDefault();
+                if (!string.IsNullOrWhiteSpace(best?.MultiUserId))
+                {
+                    _generalInformation = best;
+                    _wasGeneralInformationUpdated = false;
+                    return best.MultiUserId.Trim();
+                }
+                string candidate = candidateProvider != null
+                    ? await candidateProvider() : GenerateMultiuserId();
+                if (string.IsNullOrWhiteSpace(candidate))
+                    candidate = GenerateMultiuserId();
+                candidate = candidate.Trim().ToUpperInvariant();
+                var entity = best ?? new GeneralInformation
+                {
+                    NotificationPermissionStatus = PermissionStatus.Unknown,
+                    SelectedLanguageCode = "en"
+                };
+                entity.MultiUserId = candidate;
+                if (!await UpdateGeneralInformationAsync(entity))
+                    throw new InvalidOperationException("Could not persist MultiuserId.");
+                var verify = await _databaseManager.GetListAsync<GeneralInformation>()
+                    ?? new System.Collections.Generic.List<GeneralInformation>();
+                var saved = verify.FirstOrDefault(e =>
+                    string.Equals(e.MultiUserId?.Trim(), candidate, StringComparison.OrdinalIgnoreCase));
+                if (saved == null)
+                    throw new InvalidOperationException("MultiuserId was not persisted.");
+                _generalInformation = saved;
+                _wasGeneralInformationUpdated = false;
+                return candidate;
+            }
+            finally { _ensureIdSemaphore.Release(); }
+        }
+
+        private static string GenerateMultiuserId()
+        {
+            int first = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1000, 10000);
+            int second = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000, 100000);
+            return $"QS-{first}-{second}";
+        }
     }
 }

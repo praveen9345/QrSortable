@@ -9,9 +9,9 @@
 	    <key>CFBundleName</key>
 	    <string>QrSortable</string>
 	    <key>CFBundleShortVersionString</key>
-	    <string>2.0.5</string>
+	    <string>2.0.6</string>
 	    <key>CFBundleVersion</key>
-	    <string>22</string>
+	    <string>23</string>
 		<key>MinimumOSVersion</key>
 		<string>15.0</string>
 

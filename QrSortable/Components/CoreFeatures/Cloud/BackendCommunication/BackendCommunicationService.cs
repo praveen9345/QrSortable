@@ -90,9 +90,23 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             var orderEntry = type.GetProperty("Title");
             var subscriptionEntry = type.GetProperty("IsSubscribed");
 
-            var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
+            // Never write a backend document with a blank MultiuserId:
+            // self-heal first, else queue for retry and fail visibly.
+            string multiuserId;
+            try { multiuserId = await _generalInformationManager.EnsureMultiuserIdAsync(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"InsertAsync refused, no MultiuserId: {ex.Message}");
+                QueueForRetry(data, storageEntry, orderEntry, subscriptionEntry, isFrombackendSync);
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(multiuserId))
+            {
+                QueueForRetry(data, storageEntry, orderEntry, subscriptionEntry, isFrombackendSync);
+                return false;
+            }
 
-            var multiuserId = (await _generalInformationManager.GetGeneralInformationAsync()).MultiUserId;
+            var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
 
             try
             {
@@ -102,7 +116,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                     {
                         var document = new Dictionary<string, object>
                             {
-                                { "MultiuserId", multiuserId ?? string.Empty },
+                                { "MultiuserId", multiuserId },
                                 { "StorageId", _sharedMethodService.ConvertToString(dataDec.StorageId) ?? string.Empty},
                                 { "Category", dataDec.Category ?? string.Empty},
                                 { "CreatedDate", _sharedMethodService.ConvertToString(dataDec.CreatedDate) ?? string.Empty},
@@ -137,7 +151,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 {
                     var document = new Dictionary<string, object>
                     {
-                        { "MultiuserId", multiuserId ?? string.Empty },
+                        { "MultiuserId", multiuserId },
                         { "OrderId", dataDec.OrderId ?? string.Empty},
                         { "Title", dataDec.Title ?? string.Empty},
                         { "Description", dataDec.Description ?? string.Empty},
@@ -181,7 +195,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 {
                      var document = new Dictionary<string, object>
                     {
-                        { "MultiuserId", multiuserId ?? string.Empty },
+                        { "MultiuserId", multiuserId },
                         { "IsSubscribed", dataDec.IsSubscribed },
                         { "CreatedAt",  _sharedMethodService.ConvertToString(dataDec.CreatedAt) ?? string.Empty},
                         { "CustomerId", dataDec.CustomerId },
@@ -190,8 +204,16 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                     };
                     try
                     {
-                        // Append new document (auto id) instead of using MultiuserId as document id
-                        await firestoreDb.Collection("Subscriptions").AddAsync(document);
+                        // Upsert: repair an existing doc for this
+                        // CustomerId (incl. legacy blank-MultiuserId
+                        // orphan) or MultiuserId instead of duplicating.
+                        var existing = await FindSubscriptionDocAsync(firestoreDb, multiuserId,
+                            dataDec.CustomerId as string);
+                        if (existing != null)
+                            await firestoreDb.Collection("Subscriptions").Document(existing.Id)
+                                .SetAsync(document, SetOptions.Overwrite);
+                        else
+                            await firestoreDb.Collection("Subscriptions").AddAsync(document);
                         return true;
                     }
                     catch (Exception ex)
@@ -218,9 +240,16 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             var orderEntry = type.GetProperty("Title");
             var subscriptionEntry = type.GetProperty("IsSubscribed");
 
-            var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
+            string multiuserId;
+            try { multiuserId = await _generalInformationManager.EnsureMultiuserIdAsync(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"UpdateAsync refused, no MultiuserId: {ex.Message}");
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(multiuserId)) return false;
 
-            var multiuserId = (await _generalInformationManager.GetGeneralInformationAsync()).MultiUserId;
+            var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
             try
             {
                 if (storageEntry != null)
@@ -267,7 +296,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                         // Step 3: Update the document
                         var document = new Dictionary<string, object>
                             {
-                               { "MultiuserId", multiuserId ?? string.Empty },
+                               { "MultiuserId", multiuserId },
                                { "StorageId", _sharedMethodService.ConvertToString(dataDec.StorageId) ?? string.Empty},
                                { "Category", dataDec.Category ?? string.Empty},
                                { "CreatedDate", _sharedMethodService.ConvertToString(dataDec.CreatedDate) ?? string.Empty},
@@ -300,7 +329,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 
                     var document = new Dictionary<string, object>
                     {
-                       { "MultiuserId", multiuserId ?? string.Empty },
+                       { "MultiuserId", multiuserId },
                        { "OrderId", dataDec.OrderId ?? string.Empty},
                        { "Title", dataDec.Title ?? string.Empty},
                        { "Description", dataDec.Description ?? string.Empty},
@@ -354,58 +383,31 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 }
                 else if (subscriptionEntry != null)
                 {
-
                     try
                     {
-                        var collection = firestoreDb.Collection("Subscriptions");
-
-                        // Step 1: Get all documents matching MultiuserId
-                        var querySnapshot = await collection
-                            .WhereEqualTo("MultiuserId", multiuserId)
-                            .GetSnapshotAsync();
-
-                        if (querySnapshot.Count == 0)
-                        {
-                            Console.WriteLine($"No documents found with MultiuserId");
-                            return false;
-                        }
-
-                        // Step 2: Find the document that matches 
-                        DocumentSnapshot? targetDoc = null;
-                        foreach (var doc in querySnapshot.Documents)
-                        {
-
-                            if (doc.ContainsField("MultiuserId") &&
-                                doc.GetValue<string>("MultiuserId") == multiuserId)
-                            {
-                                targetDoc = doc;
-                                break;
-                            }
-                        }
-
-                        if (targetDoc == null)
-                        {
-                            Console.WriteLine($"No document found with MultiuserId ");
-                            return false;
-                        }
-
-                        // Step 3: Update the document
                         var document = new Dictionary<string, object>
                         {
-                            { "MultiuserId", multiuserId ?? string.Empty },
+                            { "MultiuserId", multiuserId },
                             { "IsSubscribed", dataDec.IsSubscribed },
                             { "CreatedAt",  _sharedMethodService.ConvertToString(dataDec.CreatedAt) ?? string.Empty},
                             { "CustomerId", dataDec.CustomerId },
                             { "SubscriptionId", dataDec.SubscriptionId },
                             {"Email", dataDec.Email ?? string.Empty }
                         };
-                        await collection.Document(targetDoc.Id).SetAsync(document, SetOptions.Overwrite);
+                        // Match by MultiuserId or CustomerId (repairs
+                        // legacy blank-id orphan); upsert if none.
+                        var existing = await FindSubscriptionDocAsync(firestoreDb, multiuserId,
+                            dataDec.CustomerId as string);
+                        if (existing != null)
+                            await firestoreDb.Collection("Subscriptions").Document(existing.Id)
+                                .SetAsync(document, SetOptions.Overwrite);
+                        else
+                            await firestoreDb.Collection("Subscriptions").AddAsync(document);
                         return true;
-
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"BackendCommunicationService.UpdateAsync (Subscriptions) failed: {ex}");
+                        Console.WriteLine($"Failed to update subscription document: {ex}");
                         if (!isFrombackendSync)
                         {
                             var dto = _backendDatabaseHelper.CreatDtoSubscriptionBackendData(dataDec, "true");
@@ -561,6 +563,42 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             return result;
         }
 
+
+        private async Task<DocumentSnapshot?> FindSubscriptionDocAsync(
+            dynamic firestoreDb, string multiuserId, string customerId)
+        {
+            var collection = firestoreDb.Collection("Subscriptions");
+            if (!string.IsNullOrWhiteSpace(customerId))
+            {
+                var byCustomer = await collection.WhereEqualTo("CustomerId", customerId.Trim())
+                    .Limit(1).GetSnapshotAsync();
+                if (byCustomer.Count > 0) return byCustomer.Documents[0];
+            }
+            var byId = await collection.WhereEqualTo("MultiuserId", multiuserId)
+                .Limit(1).GetSnapshotAsync();
+            return byId.Count > 0 ? byId.Documents[0] : null;
+        }
+
+        private void QueueForRetry<T>(T data, System.Reflection.PropertyInfo storageEntry,
+            System.Reflection.PropertyInfo orderEntry, System.Reflection.PropertyInfo subscriptionEntry,
+            bool isFrombackendSync)
+        {
+            if (isFrombackendSync) return;
+            try
+            {
+                dynamic dataDec = data;
+                if (storageEntry != null)
+                    _backendDatabaseHelper.SaveToTheBackendAsync(
+                        _backendDatabaseHelper.CreateDtoStorageEntryBackendData(dataDec, "false"));
+                else if (orderEntry != null)
+                    _backendDatabaseHelper.SaveToTheBackendAsync(
+                        _backendDatabaseHelper.CreateDtoOrdersBackendData(dataDec, "false"));
+                else if (subscriptionEntry != null)
+                    _backendDatabaseHelper.SaveToTheBackendAsync(
+                        _backendDatabaseHelper.CreatDtoSubscriptionBackendData(dataDec, "false"));
+            }
+            catch (Exception ex) { Console.WriteLine($"QueueForRetry failed: {ex.Message}"); }
+        }
 
         #region Helpers
 

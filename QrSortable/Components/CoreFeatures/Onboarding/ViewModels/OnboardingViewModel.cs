@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.Onboarding.ViewModels
+namespace QrSortable.Components.CoreFeatures.Onboarding.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -137,14 +137,16 @@
             base.ViewAppearing();
             try
             {
+                // Self-heal: never show a blank Multiuser Id.
+                MultiuserId = await _generalInformationManager.EnsureMultiuserIdAsync();
                 var info = await _generalInformationManager.GetGeneralInformationAsync();
-                MultiuserId = info.MultiUserId;
                 if (info.IsBackendUsed)
                     IsMultiuserFunctionalityEnabled = true;
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Onboarding ViewAppearing failed: {ex.Message}");
+                await _toastService.DisplayToast("Multiuser Id could not be created. Please restart the app.");
             }
         }
 
@@ -235,6 +237,24 @@
 
                 if(!confirmMessage)
                 {
+                    // Self-heal own id before subscription/success;
+                    // visible error, never success with a blank id.
+                    try { MultiuserId = await _generalInformationManager.EnsureMultiuserIdAsync(); }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"EnsureMultiuserId failed: {ex.Message}");
+                        await DialogService.ShowAlertDialog(AppResources.Dialog_Error,
+                            "Multiuser Id could not be created. Please restart the app and try again.",
+                            AppResources.Dialog_OK_Text);
+                        return;
+                    }
+                    if (string.IsNullOrWhiteSpace(MultiuserId))
+                    {
+                        await DialogService.ShowAlertDialog(AppResources.Dialog_Error,
+                            "Multiuser Id is missing. Please restart the app and try again.",
+                            AppResources.Dialog_OK_Text);
+                        return;
+                    }
                     if (!await EnsureSubscriptionAsync())
                         return;
 

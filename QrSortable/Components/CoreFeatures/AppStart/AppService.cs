@@ -142,7 +142,9 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 await ResetStorageAndDatabaseAfterReinstallAsync();
                 _logger.Log("ResetStorage END");
 
-                _generalInformationManager.ResetGeneralInformation();
+                // Self-heal blank MultiUserId every startup (existing
+                // preserved); initialization completes only after this.
+                await _generalInformationManager.EnsureMultiuserIdAsync(GenerateUniqueMultiuserIdAsync);
 
                 _logger.Log("SetLanguage START");
                 await SetLanguageAsync();
@@ -238,8 +240,6 @@ namespace QrSortable.Components.CoreFeatures.AppStart
 
             if (isFirstRun || needsMultiuserId)
             {
-                // Mark as initialized
-                Preferences.Set("AppInitialized", true);
 
                 // Upgrade safety: if a database with an existing MultiuserId
                 // survived (in-place upgrade, backup restore) but Preferences
@@ -251,6 +251,9 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                     // Only clear on true first run
                     _mauiEssentialsWrapper.ClearSecureStorage();
                     await _databaseManager.ClearDatabaseAsync();
+                    // Drop cached entity wiped by the clear, else later
+                    // updates hit a deleted row and the id is lost.
+                    _generalInformationManager.ResetGeneralInformation();
                 }
 
                 // Set initial onboarding state (only if not already set)
@@ -259,11 +262,10 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                     await _generalInformationManager.UpdateOnboardingProgressAsync(OnboardingProgress.NotStarted);
                 }
 
-                // Generate multiuser ID if missing
-                if (needsMultiuserId)
-                {
-                    await _generalInformationManager.UpdateTheMultiuserIdAsync(await GenerateUniqueMultiuserIdAsync());
-                }
+                // Generate + persist + verify id; AppInitialized only
+                // after it is stored so failure retries next launch.
+                await _generalInformationManager.EnsureMultiuserIdAsync(GenerateUniqueMultiuserIdAsync);
+                Preferences.Set("AppInitialized", true);
             }
         }
 

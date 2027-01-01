@@ -24,8 +24,8 @@ class MultiuserId(unittest.TestCase):
     def test_existing_id_preserved_only_generate_when_missing(self):
         app = read(APP)
         self.assertIn("bool needsMultiuserId = string.IsNullOrWhiteSpace(generalInfo?.MultiUserId);", app)
-        gen = app.split("if (needsMultiuserId)")[1][:300]
-        self.assertIn("GenerateUniqueMultiuserIdAsync()", gen)
+        # EnsureMultiuserIdAsync preserves existing, generates only if blank
+        self.assertIn("EnsureMultiuserIdAsync(GenerateUniqueMultiuserIdAsync)", app)
         self.assertIn("Existing long", app)
 
     def test_collision_check_bounded_never_blocks_offline(self):
@@ -87,12 +87,12 @@ class MultiuserId(unittest.TestCase):
         self.assertEqual(fmt("QS-"+"AB"*16), "QS-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB")
 
     def test_version_205_22_everywhere(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.5</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
-        self.assertIn("<ApplicationVersion>22</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
+        self.assertIn("<ApplicationDisplayVersion>2.0.6</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
+        self.assertIn("<ApplicationVersion>23</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
         man = read("QrSortable/Platforms/Android/AndroidManifest.xml")
-        self.assertIn('android:versionCode="22"', man); self.assertIn('android:versionName="2.0.5"', man)
+        self.assertIn('android:versionCode="23"', man); self.assertIn('android:versionName="2.0.6"', man)
         plist = read("QrSortable/Platforms/iOS/Info.plist")
-        self.assertIn("<string>2.0.5</string>", plist); self.assertIn("<string>22</string>", plist)
+        self.assertIn("<string>2.0.6</string>", plist); self.assertIn("<string>23</string>", plist)
 
 if __name__ == "__main__":
     unittest.main()

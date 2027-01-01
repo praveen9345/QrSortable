@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.OrdersPayments
+namespace QrSortable.Components.CoreFeatures.OrdersPayments
 {
     using Mollie.Api.Models.Payment.Response;
     using QrSortable.Components.CoreFeatures.Cloud;
@@ -20,6 +20,7 @@
         private readonly ISharedMethodService _sharedMethodService;
         private readonly IConnectivityService _connectivityService;
         private readonly IBackendDatabaseHelper _backendDatabaseHelper;
+        private readonly IGeneralInformationManager _generalInformationManager;
 
         private SubscriptionEntity? _subscription;
 
@@ -28,7 +29,7 @@
         public SubscriptionService(IMollieService mollieService, IDatabaseManager databaseManager,
             IToastService toastService, IBackendCommunicationService backendCommunicationService,
             IConnectivityService connectivityService, IBackendDatabaseHelper backendDatabaseHelper,
-           ISharedMethodService sharedMethodService)
+           ISharedMethodService sharedMethodService, IGeneralInformationManager generalInformationManager)
         {
             _mollieService = mollieService;
             _databaseManager = databaseManager;
@@ -37,6 +38,7 @@
             _connectivityService = connectivityService;
             _backendDatabaseHelper = backendDatabaseHelper;
             _sharedMethodService = sharedMethodService;
+            _generalInformationManager = generalInformationManager;
         }
 
         public async Task LoadAsync()
@@ -68,10 +70,17 @@
 
         public async Task FinalizeSubscriptionAsync(string email, string currency, decimal amount)
         {
+            // Blank id must self-heal before any backend write; throws
+            // visibly instead of writing an orphan subscription doc.
+            await _generalInformationManager.EnsureMultiuserIdAsync();
+
             if (_subscription?.IsSubscribed == true)
             {
+                // Repair backend doc under the real id (upsert keyed by
+                // CustomerId/MultiuserId) instead of skipping forever.
                 Console.WriteLine(
-                    "[SubscriptionService] Already subscribed locally, skipping finalization.");
+                    "[SubscriptionService] Already subscribed locally, repairing backend subscription doc.");
+                await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
                 return;
             }
 
@@ -88,11 +97,11 @@
 
             if (_subscription.ID == 0)
             {
-                SaveToTheDatabaseAndSendToBackendAsync(_subscription);
+                await SaveToTheDatabaseAndSendToBackendAsync(_subscription);
             }
             else
             {
-                UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
+                await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
             }
 
         }
@@ -117,10 +126,10 @@
 
             _subscription.IsSubscribed = false;
 
-            UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
+            await UpdateDatabaseAndSubscriptionInBackendAsync(_subscription);
         }
 
-        private async void SaveToTheDatabaseAndSendToBackendAsync(DatabaseEntry backendData)
+        private async Task SaveToTheDatabaseAndSendToBackendAsync(DatabaseEntry backendData)
         {
             _databaseManager.BeginTransaction();
             var addedItem = await _databaseManager.AddAsync(backendData);
@@ -146,7 +155,7 @@
             }
         }
 
-        private async void UpdateDatabaseAndSubscriptionInBackendAsync(DatabaseEntry backendData)
+        private async Task UpdateDatabaseAndSubscriptionInBackendAsync(DatabaseEntry backendData)
         {
             var updatedItem = await _databaseManager.UpdateAsync(backendData);
 
