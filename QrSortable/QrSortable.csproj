@@ -63,13 +63,9 @@
 		<AndroidManagedSymbols>true</AndroidManagedSymbols>
 	</PropertyGroup>
 
-	<PropertyGroup Condition="$(TargetFramework.Contains('-android')) and '$(Configuration)' == 'Release'">
-		<AndroidKeyStore>True</AndroidKeyStore>
-		<AndroidSigningKeyStore>..\key.keystore</AndroidSigningKeyStore>
-		<AndroidSigningStorePass>qrsortable</AndroidSigningStorePass>
-		<AndroidSigningKeyAlias>MauiAlias</AndroidSigningKeyAlias>
-		<AndroidSigningKeyPass>qrsortable</AndroidSigningKeyPass>
-	</PropertyGroup>
+	<!-- Android Release signing: supplied only via MSBuild properties from CI secrets
+	     (AndroidSigningKeyStore/StorePass/KeyAlias/KeyPass). No keystore path or
+	     passwords are committed. -->
 
 	<!-- iOS Release Configuration -->
 	<PropertyGroup Condition="'$(TargetFramework)' == 'net9.0-ios' AND '$(Configuration)' == 'Release'">
