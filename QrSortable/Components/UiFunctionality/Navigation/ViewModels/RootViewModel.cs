@@ -203,7 +203,6 @@
                 {
                     await LoadCategoryAsync();
                 }
-            }
                 return true;
             }
             catch (Exception ex)
