@@ -208,7 +208,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                         // CustomerId (incl. legacy blank-MultiuserId
                         // orphan) or MultiuserId instead of duplicating.
                         var existing = await FindSubscriptionDocAsync(firestoreDb, multiuserId,
-                            dataDec.CustomerId as string);
+                            dataDec.CustomerId as string, dataDec.Email as string);
                         if (existing != null)
                             await firestoreDb.Collection("Subscriptions").Document(existing.Id)
                                 .SetAsync(document, SetOptions.Overwrite);
@@ -219,6 +219,8 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                     catch (Exception ex)
                     {
                         Console.WriteLine($"BackendCommunicationService.InsertAsync (Subscriptions append) failed: {ex}");
+                        if (!isFrombackendSync)
+                            QueueForRetry(data, storageEntry, orderEntry, subscriptionEntry, isFrombackendSync);
                         return false;
                     }
                 }
@@ -397,7 +399,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                         // Match by MultiuserId or CustomerId (repairs
                         // legacy blank-id orphan); upsert if none.
                         var existing = await FindSubscriptionDocAsync(firestoreDb, multiuserId,
-                            dataDec.CustomerId as string);
+                            dataDec.CustomerId as string, dataDec.Email as string);
                         if (existing != null)
                             await firestoreDb.Collection("Subscriptions").Document(existing.Id)
                                 .SetAsync(document, SetOptions.Overwrite);
@@ -565,7 +567,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 
 
         private async Task<DocumentSnapshot?> FindSubscriptionDocAsync(
-            dynamic firestoreDb, string multiuserId, string customerId)
+            dynamic firestoreDb, string multiuserId, string customerId, string email = null)
         {
             var collection = firestoreDb.Collection("Subscriptions");
             if (!string.IsNullOrWhiteSpace(customerId))
@@ -576,7 +578,17 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             }
             var byId = await collection.WhereEqualTo("MultiuserId", multiuserId)
                 .Limit(1).GetSnapshotAsync();
-            return byId.Count > 0 ? byId.Documents[0] : null;
+            if (byId.Count > 0) return byId.Documents[0];
+            // Legacy orphan repair: blank-MultiuserId doc for same email.
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                var byEmail = await collection.WhereEqualTo("Email", email.Trim())
+                    .Limit(5).GetSnapshotAsync();
+                foreach (var doc in byEmail.Documents)
+                    if (string.IsNullOrWhiteSpace(doc.GetValue<string>("MultiuserId")))
+                        return doc;
+            }
+            return null;
         }
 
         private void QueueForRetry<T>(T data, System.Reflection.PropertyInfo storageEntry,

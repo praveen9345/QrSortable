@@ -173,9 +173,14 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
 
         public async Task<QuerySnapshot> GetSnapshotAsync()
         {
-            if (!_filters.Any(f => f.Field == "MultiuserId"))
+            // Identity-scoped queries only: MultiuserId normally, plus
+            // CustomerId/Email so a legacy blank-MultiuserId subscription
+            // orphan can be found and repaired. Unscoped reads refused.
+            if (!_filters.Any(f => f.Field == "MultiuserId" ||
+                                   f.Field == "CustomerId" ||
+                                   f.Field == "Email"))
                 throw new InvalidOperationException(
-                    "Firestore queries must be scoped by MultiuserId.");
+                    "Firestore queries must be scoped by MultiuserId, CustomerId or Email.");
 
             var filterObjects = _filters.Select(f => (object)new Dictionary<string, object>
             {

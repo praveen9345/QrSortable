@@ -30,6 +30,9 @@
         [ObservableProperty]
         private string _url;
 
+        [ObservableProperty]
+        private bool _isLoading = true;
+
         /// <summary>
         /// Prepares the specified view by setting the URL based on the view name. 
         /// Displays an alert if there is no internet connection.

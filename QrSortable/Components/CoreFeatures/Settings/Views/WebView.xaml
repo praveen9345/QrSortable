@@ -12,9 +12,19 @@
             <!--  WebView fills whole page  -->
             <WebView
                 x:Name="Browser"
+                BackgroundColor="White"
                 HorizontalOptions="Fill"
+                Navigated="OnNavigated"
+                Navigating="OnNavigating"
                 Source="{Binding Url}"
                 VerticalOptions="Fill" />
+
+            <ActivityIndicator
+                HorizontalOptions="Center"
+                IsRunning="{Binding IsLoading}"
+                IsVisible="{Binding IsLoading}"
+                VerticalOptions="Center"
+                Color="{StaticResource Primary}" />
 
             <!--  Back button overlay  -->
             <Button

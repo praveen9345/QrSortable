@@ -156,10 +156,13 @@
 
         public async Task<string> GetFormattedPrice(decimal price)
         {
-            var generalInfo = await _generalInformationManager.GetGeneralInformationAsync();
-            var selectedLanguage = generalInfo.SelectedLanguageCode;
-
-            string symbol = selectedLanguage == "en" ? "$" : "€";
+            var selected = Preferences.Get("SelectedCurrencyItem", "Euro(€)");
+            string symbol = selected switch
+            {
+                "USD($)" => "$",
+                "GBP(£)" => "£",
+                _ => "€"
+            };
 
             return $"{symbol}{price:0}";
         }

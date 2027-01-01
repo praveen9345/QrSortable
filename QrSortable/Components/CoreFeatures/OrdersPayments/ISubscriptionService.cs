@@ -15,5 +15,7 @@
         Task<PaymentResponse> GetPaymentStatusAsync(string paymentId);
 
         Task CancelSubscriptionAsync();
+
+        Task<bool> SyncSubscriptionToBackendAsync();
     }
 }

@@ -51,7 +51,7 @@
         };
 
             SelectedPlan = SubscriptionPlan.Monthly;
-            SelectedCurrencyItem = CurrencyItem[0];
+            SelectedCurrencyItem = CurrencyItem.Contains(Preferences.Get("SelectedCurrencyItem", CurrencyItem[0])) ? Preferences.Get("SelectedCurrencyItem", CurrencyItem[0]) : CurrencyItem[0];
 
             _ = LoadStateAsync();
         }
@@ -96,6 +96,10 @@
 
                 await UpdateState();
                 UpdatePrice();
+                // Premium-active self-heal: upsert backend doc under
+                // real MultiuserId (repairs missing/orphan doc).
+                if (_subscriptionService.IsSubscribed)
+                    await _subscriptionService.SyncSubscriptionToBackendAsync();
             }
             catch (Exception ex)
             {
@@ -184,6 +188,8 @@
 
         public AsyncRelayCommand OnSelectionChangedCommand => new AsyncRelayCommand(async () =>
         {
+            if (!string.IsNullOrWhiteSpace(SelectedCurrencyItem))
+                Preferences.Set("SelectedCurrencyItem", SelectedCurrencyItem);
             UpdatePrice();
         });
 
@@ -206,6 +212,8 @@
 
             try
             {
+                // Always a fresh Mollie payment; never reuse a stale id.
+                Preferences.Remove(PrefKeyPaymentId);
                 var payment = await _subscriptionService.CreateInitialSubscriptionPaymentAsync(
                     CustomerEmail, SelectedCurrencyItem, 4.99m);
 
@@ -355,6 +363,7 @@
                 case "paid":
                     {
                         await UpdateState();
+                        Preferences.Remove(PrefKeyPaymentId);
 
                         await DialogService.ShowAlertDialog(
                             AppResources.General_SucessText,
@@ -383,7 +392,12 @@
         [RelayCommand]
         private async Task CancelSubscription()
         {
+            var confirm = await DialogService.ShowRequestDialog(
+                "Cancel Premium subscription?",
+                AppResources.Dialog_Cancel_Text, AppResources.Dialog_OK_Text);
+            if (!confirm) return;
             await _subscriptionService.CancelSubscriptionAsync();
+            Preferences.Remove(PrefKeyPaymentId);
 
             lock (_lock)
             {

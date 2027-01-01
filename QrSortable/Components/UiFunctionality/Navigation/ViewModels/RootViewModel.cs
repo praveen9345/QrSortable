@@ -182,10 +182,10 @@
         /// Centralized method that runs all backend and data sync operations.
         /// Safe to call from both InitializeAsync (cold start) and Receive (resume).
         /// </summary>
-        private async Task RunBackendSyncAsync()
+        private async Task<bool> RunBackendSyncAsync()
         {
             // Guard against concurrent sync calls
-            if (_isSyncing) return;
+            if (_isSyncing) return false;
 
             _isSyncing = true;
 
@@ -204,9 +204,12 @@
                     await LoadCategoryAsync();
                 }
             }
+                return true;
+            }
             catch (Exception ex)
             {
                 Console.WriteLine($"RootViewModel: Backend sync failed: {ex.Message}");
+                return false;
             }
             finally
             {
@@ -284,8 +287,11 @@
                 AppResources.RootViewModel_SyncText,
                 async () =>
                 {
-                    await RunBackendSyncAsync(); 
-                    return true;
+                    var ok = await RunBackendSyncAsync();
+                    await _toastService.DisplayToast(ok
+                        ? AppResources.SettingViewModel_DataSync
+                        : AppResources.SettingViewModel_FailedDataSync);
+                    return ok;
                 });
         });
 
