@@ -203,7 +203,11 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 // Mark as initialized
                 Preferences.Set("AppInitialized", true);
 
-                if (isFirstRun)
+                // Upgrade safety: if a database with an existing MultiuserId
+                // survived (in-place upgrade, backup restore) but Preferences
+                // did not, this is an existing user - never wipe their data.
+                bool hasExistingData = !string.IsNullOrWhiteSpace(generalInfo?.MultiUserId);
+                if (isFirstRun && !hasExistingData)
                 {
                     // Only clear on true first run
                     _mauiEssentialsWrapper.ClearSecureStorage();
@@ -211,7 +215,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 }
 
                 // Set initial onboarding state (only if not already set)
-                if (generalInfo == null || generalInfo.OnboardingProgress == OnboardingProgress.NotStarted || isFirstRun)
+                if (generalInfo == null || generalInfo.OnboardingProgress == OnboardingProgress.NotStarted || (isFirstRun && !hasExistingData))
                 {
                     await _generalInformationManager.UpdateOnboardingProgressAsync(OnboardingProgress.NotStarted);
                 }
