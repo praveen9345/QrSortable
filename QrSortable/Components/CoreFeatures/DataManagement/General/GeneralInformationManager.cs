@@ -38,23 +38,26 @@
             }
 
             _wasGeneralInformationUpdated = false;
-            var generalInformationEntities = await _databaseManager.GetListAsync<GeneralInformation>();
-            switch (generalInformationEntities.Count())
+            var generalInformationEntities = await _databaseManager.GetListAsync<GeneralInformation>()
+                ?? new System.Collections.Generic.List<GeneralInformation>();
+            if (generalInformationEntities.Count == 0)
             {
-                case 0:
-                    _generalInformation = new GeneralInformation
-                    {
-                        NotificationPermissionStatus = PermissionStatus.Unknown,
-                        SelectedLanguageCode = "en"
-                    };
-                    await _databaseManager.AddAsync(_generalInformation);
-                    return _generalInformation;
-                case 1:
-                    _generalInformation = generalInformationEntities.Single();
-                    return _generalInformation;
-                default:
-                    throw new CustomAttributeFormatException("There were multiple GeneralInformation entities in the database.");
+                _generalInformation = new GeneralInformation
+                {
+                    NotificationPermissionStatus = PermissionStatus.Unknown,
+                    SelectedLanguageCode = "en"
+                };
+                await _databaseManager.AddAsync(_generalInformation);
+                return _generalInformation;
             }
+            // Upgrade safety: legacy DBs may contain duplicate rows.
+            // Never crash startup and never delete: prefer the row that
+            // carries the user's MultiUserId / completed onboarding.
+            _generalInformation = generalInformationEntities
+                .OrderByDescending(e => !string.IsNullOrWhiteSpace(e.MultiUserId))
+                .ThenByDescending(e => e.OnboardingProgress == OnboardingProgress.OnboardingCompleted)
+                .First();
+            return _generalInformation;
         }
 
         /// <summary>
