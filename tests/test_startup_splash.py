@@ -15,7 +15,8 @@ class StartupSplash(unittest.TestCase):
     def test_splash_has_timeout_and_fallback_navigation(self):
         app = read("QrSortable/App.xaml.cs")
         self.assertIn("Task.WhenAny(startup", app)
-        self.assertIn("Navigate<RootView>()", app)
+        self.assertIn("NavigateToFirstViewAsync", app)
+        self.assertNotIn("Navigate<RootView>()", app)
 
     def test_empty_catalogue_is_not_an_error_toast(self):
         vm = read("QrSortable/Components/UiFunctionality/Navigation/ViewModels/RootViewModel.cs")

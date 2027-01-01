@@ -34,6 +34,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
 
         private bool _initialized;
         private readonly SemaphoreSlim _startupSemaphore = new(1, 1);
+        private int _firstNavigationClaimed;
 
         /// <summary>
         ///     Initializes the application.
@@ -68,16 +69,52 @@ namespace QrSortable.Components.CoreFeatures.AppStart
         public async Task OnStartAsync()
         {
             _logger.Log("OnStartAsync START");
+            var splashStarted = DateTime.UtcNow;
 
             await EnsureInitializedAsync();
 
             _logger.Log("EnsureInitializedAsync completed");
 
-            await NavigateToFirstViewModelAsync();
+            // Keep the branded splash (MainPage logo) visible briefly so the
+            // first-install flow is splash -> Select Language -> Home, never
+            // a flash straight to Home. 1.2s total keeps old users snappy.
+            var splashElapsed = DateTime.UtcNow - splashStarted;
+            var splashMinimum = TimeSpan.FromMilliseconds(1200);
+            if (splashElapsed < splashMinimum)
+                await Task.Delay(splashMinimum - splashElapsed);
+
+            await NavigateToFirstViewAsync();
 
             _logger.Log("NavigateToFirstViewModelAsync completed");
 
             _logger.Log("OnStartAsync END");
+        }
+
+        /// <summary>
+        /// Deterministic first-screen routing, also used by the App startup
+        /// safety net on timeout/exception: NotStarted -> Select Language,
+        /// Started/Completed -> Home. Only the first call navigates, so a
+        /// late-finishing startup can never double-navigate. If onboarding
+        /// state cannot be read, Select Language is the safe fallback
+        /// (selecting a language goes Home; no data is touched).
+        /// </summary>
+        public async Task NavigateToFirstViewAsync()
+        {
+            if (Interlocked.Exchange(ref _firstNavigationClaimed, 1) == 1)
+            {
+                _logger.Log("First navigation already claimed - skipping");
+                return;
+            }
+
+            try
+            {
+                await NavigateToFirstViewModelAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogException(ex);
+                await _navigationService.Navigate<SelectLanguageView>(false);
+            }
         }
 
         /// <summary>

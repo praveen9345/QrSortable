@@ -95,8 +95,10 @@ namespace QrSortable
                     var finished = await Task.WhenAny(startup, Task.Delay(TimeSpan.FromSeconds(30)));
                     if (finished != startup)
                     {
-                        _logger.Log("OnStartAsync timeout - navigating to RootView");
-                        await ServiceHelper.GetService<INavigationService>().Navigate<RootView>();
+                        // Route by onboarding state (first install must see
+                        // Select Language), never straight to Home.
+                        _logger.Log("OnStartAsync timeout - routing to first view");
+                        await _appService.NavigateToFirstViewAsync();
                     }
                     else
                     {
@@ -114,7 +116,7 @@ namespace QrSortable
                 try
                 {
                     await MainThread.InvokeOnMainThreadAsync(async () =>
-                        await ServiceHelper.GetService<INavigationService>().Navigate<RootView>());
+                        await _appService.NavigateToFirstViewAsync());
                 }
                 catch { /* already navigated / shell not ready */ }
             }

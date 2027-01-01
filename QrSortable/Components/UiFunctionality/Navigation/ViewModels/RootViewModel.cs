@@ -1,4 +1,4 @@
-namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
+﻿namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -119,6 +119,22 @@ namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
 
 
             bool isFirstRun = !Preferences.ContainsKey("RootViewInitialized");
+
+            // First-install flow is splash -> Select Language -> Home: the
+            // info dialog must never precede/bypass language selection.
+            // If onboarding has not started, skip it (and do not mark it
+            // shown) so it appears after the user picks a language.
+            if (isFirstRun)
+            {
+                try
+                {
+                    var onboarding = (await _generalInformationManager
+                        .GetGeneralInformationAsync())?.OnboardingProgress;
+                    if (onboarding == QrSortable.Components.CoreFeatures.DataManagement.General.Models.OnboardingProgress.NotStarted)
+                        isFirstRun = false;
+                }
+                catch { /* on doubt, keep existing behaviour */ }
+            }
 
             if (isFirstRun)
             {
@@ -242,7 +258,18 @@ namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
         public AsyncRelayCommand QrScanCommand => new AsyncRelayCommand(async () =>
         {
             _isInitializeVisible = false;
-            await NavigationService.Navigate<QrBrScannerView>();
+            try
+            {
+                await NavigationService.Navigate<QrBrScannerView>();
+            }
+            catch (Exception ex)
+            {
+                // Camera/scanner creation must never crash the app.
+                Console.WriteLine($"RootViewModel: Scanner open failed: {ex}");
+                _isInitializeVisible = true;
+                await DialogService.ShowAlertDialog(
+                    AppResources.Dialog_Error, AppResources.Dialog_OK_Text);
+            }
         });
 
         public AsyncRelayCommand CodeGeneratorCommand => new AsyncRelayCommand(async () =>

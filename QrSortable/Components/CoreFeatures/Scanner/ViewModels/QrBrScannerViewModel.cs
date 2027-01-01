@@ -62,29 +62,47 @@
         {
             base.ViewAppearing();
 
-            var status = await _permissionService
-                .RequestPermissionAsync(Permission.Camera);
-
-            switch (status)
+            // Never let scanner/permission/camera failures crash the app
+            // (unguarded async void previously amplified the Release
+            // CameraX crash). On any failure: alert + safe back navigation.
+            try
             {
-                case PermissionStatus.Granted:
-                    IsCameraEnabled = true;
-                    break;
+                var status = await _permissionService
+                    .RequestPermissionAsync(Permission.Camera);
 
-                case PermissionStatus.Denied:
-                    await HandleDeniedPermission();
-                    break;
+                switch (status)
+                {
+                    case PermissionStatus.Granted:
+                        IsCameraEnabled = true;
+                        break;
 
-                case PermissionStatus.Restricted:
+                    case PermissionStatus.Denied:
+                        await HandleDeniedPermission();
+                        break;
+
+                    case PermissionStatus.Restricted:
+                        await DialogService.ShowAlertDialog(
+                            AppResources.QrBrScannerViewModel_CameraRestricted,
+                            AppResources.Dialog_OK_Text);
+                        await NavigationService.Close();
+                        break;
+
+                    default:
+                        await NavigationService.Close();
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"QrBrScannerViewModel: ViewAppearing failed: {ex}");
+                try
+                {
+                    IsCameraEnabled = false;
                     await DialogService.ShowAlertDialog(
-                        AppResources.QrBrScannerViewModel_CameraRestricted,
-                        AppResources.Dialog_OK_Text);
-                    await NavigationService.Close();
-                    break;
-
-                default:
-                    await NavigationService.Close();
-                    break;
+                        AppResources.Dialog_Error, AppResources.Dialog_OK_Text);
+                }
+                catch { /* dialog unavailable */ }
+                try { await NavigationService.Close(); } catch { /* already closed */ }
             }
         }
 
@@ -92,14 +110,16 @@
         {
             base.ViewDisappearing();
             _isBarcodeDetected = false;
-            IsCameraEnabled = false;
+            try { IsCameraEnabled = false; } catch { /* camera already gone */ }
         }
 
 
         public AsyncRelayCommand<IReadOnlySet<BarcodeResult>> DetectionFinishedCommand =>
         new AsyncRelayCommand<IReadOnlySet<BarcodeResult>>(async (IReadOnlySet<BarcodeResult> result) =>
         {
-            if (result.Count > 0)
+          try
+          {
+            if (result != null && result.Count > 0)
             {
                 string decryptedValue;
                 var firstResult = result.FirstOrDefault()?.DisplayValue;
@@ -123,6 +143,12 @@
                 }
 
             }
+          }
+          catch (Exception ex)
+          {
+              Console.WriteLine($"QrBrScannerViewModel: Detection failed: {ex}");
+              _isBarcodeDetected = false;
+          }
         });
 
         private async Task HandleDeniedPermission()

@@ -25,8 +25,8 @@
 		<ApplicationId>com.danfe.qrsortable</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>2.0.2</ApplicationDisplayVersion>
-		<ApplicationVersion>19</ApplicationVersion>
+		<ApplicationDisplayVersion>2.0.3</ApplicationDisplayVersion>
+		<ApplicationVersion>20</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
 		<WindowsPackageType>None</WindowsPackageType>
@@ -62,6 +62,15 @@
 		<Optimize>true</Optimize>
 		<AndroidManagedSymbols>true</AndroidManagedSymbols>
 	</PropertyGroup>
+
+	<!-- R8 keep rules: without these, Release R8 breaks CameraX/ML Kit
+	     (Recorder$State.values() crash on Scan). Consumed by AndroidLinkTool=r8. -->
+	<ItemGroup Condition="'$(TargetFramework)' == 'net9.0-android'">
+		<ProguardConfiguration Include="Platforms\Android\proguard.cfg" />
+		<TrimmerRootAssembly Include="BarcodeScanning.Native.Maui">
+			<RootMode>All</RootMode>
+		</TrimmerRootAssembly>
+	</ItemGroup>
 
 	<!-- Android Release signing: supplied only via MSBuild properties from CI secrets
 	     (AndroidSigningKeyStore/StorePass/KeyAlias/KeyPass). No keystore path or
