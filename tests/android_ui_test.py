@@ -137,8 +137,8 @@ def main():
             dismiss_dialogs()
     # Feedback may open external browser: bring app back to foreground
     launch(act); dismiss_dialogs()
-    # Generator flow
-    dismiss_dialogs()
+    # Generator flow (Feedback leaves us on its page; back to home first)
+    ensure_home(); dismiss_dialogs()
     if tap_text("open Generator","Generator",exact=True):
         shot("select-product")
         for p in ["Generate A4","Standard Pack (48 QR","Standard Pack (48 Barcode","Large Pack"]:
@@ -170,7 +170,7 @@ def main():
     ensure_home(); shot("home-before-scanner")
     r=adb("shell","wm","size"); m=re.search(r"(\d+)x(\d+)",r.stdout)
     w,h=(int(m.group(1)),int(m.group(2))) if m else (1080,2400)
-    adb("shell","input","tap",str(w//2),str(h-120)); time.sleep(6); shot("scanner")
+    adb("shell","input","tap",str(w//2),str(int(h*0.91))); time.sleep(6); shot("scanner")
     record("scanner screen",has("Align within the frame") or has("Camera") or has("permission"))
     dismiss_dialogs()  # do not back-exit: native teardown abort on emulator close
     # Voice: no UI in app (dead code) - record as known
