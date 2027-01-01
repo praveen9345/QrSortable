@@ -68,14 +68,24 @@
                     // "table already exists". Never crash or wipe existing
                     // user data - keep the existing schema as-is.
                     Console.WriteLine($"Database Migrate failed, keeping existing schema: {ex.Message}");
-                    try { _databaseContext.Database.EnsureCreated(); } catch { }
+                    try
+                    {
+                        _databaseContext.Dispose();
+                        _databaseContext = contextCreationFunction.Invoke();
+                        _databaseContext.Database.EnsureCreated();
+                    }
+                    catch { }
                 }
             }
             else
             {
                 // AOT / restricted runtime: avoid model building (EF Core compiled model should be used in production).
                 // EnsureCreated will create schema if missing without runtime model generation.
-                _databaseContext.Database.EnsureCreated();
+                try { _databaseContext.Database.EnsureCreated(); }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"Database EnsureCreated failed, keeping existing schema: {ex.Message}");
+                }
             }
         }
 
