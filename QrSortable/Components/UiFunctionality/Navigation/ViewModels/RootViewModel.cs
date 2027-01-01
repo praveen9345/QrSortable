@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
+namespace QrSortable.Components.UiFunctionality.Navigation.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -276,8 +276,10 @@
 
                 if (storageList == null || !storageList.Any())
                 {
+                    // Empty catalogue is normal for a new user, not an error:
+                    // return success so no "failed to load" toast is shown.
                     await MainThread.InvokeOnMainThreadAsync(() => Categories.Clear());
-                    return false;
+                    return true;
                 }
 
                 var grouped = storageList
