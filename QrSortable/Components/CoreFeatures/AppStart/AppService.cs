@@ -206,7 +206,8 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 // Upgrade safety: if a database with an existing MultiuserId
                 // survived (in-place upgrade, backup restore) but Preferences
                 // did not, this is an existing user - never wipe their data.
-                bool hasExistingData = !string.IsNullOrWhiteSpace(generalInfo?.MultiUserId);
+                bool hasExistingData = !string.IsNullOrWhiteSpace(generalInfo?.MultiUserId)
+                    || await HasAnyExistingUserDataAsync();
                 if (isFirstRun && !hasExistingData)
                 {
                     // Only clear on true first run
@@ -228,6 +229,20 @@ namespace QrSortable.Components.CoreFeatures.AppStart
             }
         }
 
+
+        // Upgrade safety: any surviving user row means existing user.
+        // On any doubt return true - never wipe data we cannot inspect.
+        private async Task<bool> HasAnyExistingUserDataAsync()
+        {
+            try
+            {
+                return (await _databaseManager.GetListAsync<StorageEntry>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<YoursOrderData>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<AddToBasketData>())?.Count > 0
+                    || (await _databaseManager.GetListAsync<SubscriptionEntity>())?.Count > 0;
+            }
+            catch { return true; }
+        }
 
         private string GenerateMultiuserId()
         {
