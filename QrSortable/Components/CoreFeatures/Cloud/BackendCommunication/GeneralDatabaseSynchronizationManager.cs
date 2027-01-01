@@ -44,6 +44,18 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
         /// </returns>
         public async Task<bool> SynchronizeAppDataAsync()
         {
+            // Upgrade safety: sync must never crash/hang the app or lose
+            // local data, whatever legacy backend data looks like.
+            try { return await SynchronizeAppDataCoreAsync(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"SynchronizeAppDataAsync failed, local data kept: {ex}");
+                return false;
+            }
+        }
+
+        private async Task<bool> SynchronizeAppDataCoreAsync()
+        {
             // Check internet connection
             var isInternetConnectionAvailable = await _connectivityService.CheckInternetConnectionAvailableAsync();
             if (!isInternetConnectionAvailable)
@@ -61,6 +73,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             var collection = db.Collection("StorageEntries");
 
             var multiuserId = (await _generalInfoManager.GetGeneralInformationAsync()).MultiUserId;
+            if (string.IsNullOrWhiteSpace(multiuserId)) return false;
 
             var querySnapshot = await collection
                 .WhereEqualTo("MultiuserId", multiuserId)
@@ -71,12 +84,16 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 return false;
 
             // Convert backend to dictionary
+            // Duplicate-safe: legacy duplicates must not crash sync.
             var backendEntries = querySnapshot.Documents
-                .Where(d => d.ContainsField("StorageId"))
-                .ToDictionary(d => d.GetValue<string>("StorageId"), d => d);
+                .Where(d => d.ContainsField("StorageId")
+                    && !string.IsNullOrWhiteSpace(d.GetValue<string>("StorageId")))
+                .GroupBy(d => d.GetValue<string>("StorageId"))
+                .ToDictionary(g => g.Key, g => g.First());
 
-            // Convert local to dictionary
-            var localEntries = dbStorage.ToDictionary(e => _sharedMethodService.ConvertToString(e.StorageId));
+            var localEntries = dbStorage
+                .GroupBy(e => _sharedMethodService.ConvertToString(e.StorageId))
+                .ToDictionary(g => g.Key, g => g.First());
 
             // Early return if data is identical
             if (backendEntries.Count == localEntries.Count)
@@ -189,38 +206,41 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 var storageId = backend.Key;
                 var doc = backend.Value;
 
+                // Entries without photos are valid; empty backend images
+                // must not abort sync or erase local photos.
                 var images = ReadImagesFromFirestore(doc);
-
-                if (images == null || images.Count == 0)
-                {
-                    await _toast.DisplayToast("Something went wrong. please try again.");
-                    return false;
-                }
 
                 if (localEntries.TryGetValue(storageId, out var local))
                 {
                     // Update existing local entry
-                    local.Category = doc.GetValue<string>("Category");
-                    local.CreatedDate = DateTime.Parse(doc.GetValue<string>("CreatedDate"));
+                    local.Category = doc.GetValue<string>("Category") ?? local.Category;
+                    if (DateTime.TryParse(doc.GetValue<string>("CreatedDate"),
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.RoundtripKind, out var parsedDate))
+                        local.CreatedDate = parsedDate;
                     local.BarcodeValue = doc.GetValue<string>("BarcodeValue");
                     local.BarcodeType = doc.GetValue<string>("BarcodeType");
                     local.Location = doc.GetValue<string>("Location");
                     local.SearchInfo = doc.GetValue<string>("SearchInfo");
                     local.ItemName = doc.GetValue<string>("ItemName");
                     local.Description = doc.GetValue<string>("Description");
-                    local.BackgroundColorHex = doc.GetValue<string>("BackgroundColorHex");
-                    local.ImageList = images;
+                    local.BackgroundColorHex = doc.GetValue<string>("BackgroundColorHex") ?? local.BackgroundColorHex;
+                    if (images.Count > 0) local.ImageList = images;
 
                     await _databaseManager.UpdateAsync(local);
                 }
                 else
                 {
-                    // Add new local entry
+                    // Add new local entry; skip malformed legacy docs
+                    if (!Guid.TryParse(storageId, out var parsedGuid)) continue;
+                    DateTime.TryParse(doc.GetValue<string>("CreatedDate"),
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        System.Globalization.DateTimeStyles.RoundtripKind, out var createdDate);
                     var newEntry = new StorageEntry
                     {
-                        StorageId = Guid.Parse(storageId),
+                        StorageId = parsedGuid,
                         Category = doc.GetValue<string>("Category"),
-                        CreatedDate = DateTime.Parse(doc.GetValue<string>("CreatedDate")),
+                        CreatedDate = createdDate,
                         BarcodeValue = doc.GetValue<string>("BarcodeValue"),
                         BarcodeType = doc.GetValue<string>("BarcodeType"),
                         Location = doc.GetValue<string>("Location"),
@@ -240,15 +260,11 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 }
             }
 
-            // Delete local entries removed from backend
-            foreach (var local in dbStorage)
-            {
-                var storageId = _sharedMethodService.ConvertToString(local.StorageId);
-                if (!backendEntries.ContainsKey(storageId))
-                {
-                    await _databaseManager.DeleteAsync(local);
-                }
-            }
+            // Upgrade safety / zero data loss: NEVER delete local entries
+            // merely because they are absent from the backend snapshot
+            // (stale/empty/partial backend, just-uploaded entries, legacy
+            // docs without StorageId). Explicit user deletes already
+            // delete from backend via DeleteAsync.
 
             return true;
         }
@@ -375,6 +391,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             if (!await _connectivityService.CheckInternetConnectionAvailableAsync())
                 return false;
 
+            if (string.IsNullOrWhiteSpace(multiuserId)) return false;
             try
             {
                 // Firestore setup
@@ -487,6 +504,8 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 
         private bool CompareImageLists(IList<byte[]> localImages, IList<byte[]> backendImages)
         {
+            localImages ??= new List<byte[]>();
+            backendImages ??= new List<byte[]>();
             if (localImages.Count != backendImages.Count)
                 return false;
 
@@ -507,13 +526,17 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                 return images;
 
             var rawList = doc.GetValue<IList<object>>("ImageUrls");
+            if (rawList == null) return images;
 
             foreach (var item in rawList)
             {
+                try
+                {
                 switch (item)
                 {
                     case string base64:
-                        images.Add(Convert.FromBase64String(base64));
+                        if (!string.IsNullOrWhiteSpace(base64))
+                            images.Add(Convert.FromBase64String(base64));
                         break;
 
                     case byte[] bytes:
@@ -556,16 +579,27 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
                         break;
 
                     default:
-                        throw new InvalidOperationException(
-                            $"Unsupported ImageUrls type: {item.GetType()}"
-                        );
+                        // Legacy/unknown image shape: skip, never crash sync.
+                        break;
                 }
+                }
+                catch { /* skip malformed legacy image, keep the entry */ }
             }
 
             return images;
         }
 
         public async Task<bool> SyncYourOrdersFromFirebaseAsync()
+        {
+            try { return await SyncYourOrdersCoreAsync(); }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"SyncYourOrdersFromFirebaseAsync failed, local data kept: {ex}");
+                return false;
+            }
+        }
+
+        private async Task<bool> SyncYourOrdersCoreAsync()
         {
             // Check internet connection
             var isInternetConnectionAvailable = await _connectivityService.CheckInternetConnectionAvailableAsync();
@@ -580,6 +614,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             var collection = db.Collection("Orders");
 
             var multiuserId = (await _generalInfoManager.GetGeneralInformationAsync()).MultiUserId;
+            if (string.IsNullOrWhiteSpace(multiuserId)) return false;
 
             var querySnapshot = await collection
                 .WhereEqualTo("MultiuserId", multiuserId)
@@ -592,7 +627,8 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             // Convert local list to dictionary for fast lookup
             var localOrdersById = dbOrder
                 .Where(x => !string.IsNullOrEmpty(x.OrderId))
-                .ToDictionary(x => x.OrderId);
+                .GroupBy(x => x.OrderId)
+                .ToDictionary(g => g.Key, g => g.First());
 
             bool hasChanges = false;
 
