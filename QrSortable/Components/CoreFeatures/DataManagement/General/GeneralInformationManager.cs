@@ -166,8 +166,16 @@ namespace QrSortable.Components.CoreFeatures.DataManagement.General
                 ?? new System.Collections.Generic.List<GeneralInformation>();
             if (generalInformation.ID != 0 && existing.Any(e => e.ID == generalInformation.ID))
                 return false;
-            generalInformation.ID = 0;
-            var added = await _databaseManager.AddAsync(generalInformation);
+            var clone = new GeneralInformation
+            {
+                NotificationPermissionStatus = generalInformation.NotificationPermissionStatus,
+                OnboardingProgress = generalInformation.OnboardingProgress,
+                MultiUserId = generalInformation.MultiUserId,
+                IsBackendUsed = generalInformation.IsBackendUsed,
+                SelectedLanguageCode = generalInformation.SelectedLanguageCode
+            };
+            var added = await _databaseManager.AddAsync(clone);
+            generalInformation = clone;
             if (added != null)
             {
                 _generalInformation = generalInformation;
