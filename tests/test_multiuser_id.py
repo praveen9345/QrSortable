@@ -74,13 +74,25 @@ class MultiuserId(unittest.TestCase):
         self.assertIn("Clipboard.Default.SetTextAsync(MultiuserId)", vm)
         self.assertIn("Text = MultiuserId", vm)
 
-    def test_version_204_21_everywhere(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.4</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
-        self.assertIn("<ApplicationVersion>21</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
+    def test_short_id_display_exact_not_grouped_441(self):
+        vm = read(VM)
+        # QS-####-##### is 13 chars; <=12 check grouped it as QS-####-####-#
+        self.assertIn("id.Length <= 13", vm)
+        self.assertIn("Length <= 13 ? 32 : 20", vm)
+        def fmt(i):
+            if len(i) <= 13: return i
+            body = i[3:].replace("-", "")
+            return "QS-" + "-".join(body[k:k+4] for k in range(0, len(body), 4))
+        self.assertEqual(fmt("QS-1234-56789"), "QS-1234-56789")
+        self.assertEqual(fmt("QS-"+"AB"*16), "QS-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB")
+
+    def test_version_205_22_everywhere(self):
+        self.assertIn("<ApplicationDisplayVersion>2.0.5</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
+        self.assertIn("<ApplicationVersion>22</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
         man = read("QrSortable/Platforms/Android/AndroidManifest.xml")
-        self.assertIn('android:versionCode="21"', man); self.assertIn('android:versionName="2.0.4"', man)
+        self.assertIn('android:versionCode="22"', man); self.assertIn('android:versionName="2.0.5"', man)
         plist = read("QrSortable/Platforms/iOS/Info.plist")
-        self.assertIn("<string>2.0.4</string>", plist); self.assertIn("<string>21</string>", plist)
+        self.assertIn("<string>2.0.5</string>", plist); self.assertIn("<string>22</string>", plist)
 
 if __name__ == "__main__":
     unittest.main()

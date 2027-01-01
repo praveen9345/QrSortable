@@ -70,14 +70,16 @@
         public string MultiuserIdDisplay => FormatMultiuserIdForDisplay(MultiuserId);
 
         public double MultiuserIdFontSize =>
-            string.IsNullOrWhiteSpace(MultiuserId) || MultiuserId.Trim().Length <= 12 ? 32 : 20;
+            string.IsNullOrWhiteSpace(MultiuserId) || MultiuserId.Trim().Length <= 13 ? 32 : 20;
 
         public static string FormatMultiuserIdForDisplay(string multiuserId)
         {
             if (string.IsNullOrWhiteSpace(multiuserId))
                 return string.Empty;
             var id = multiuserId.Trim().ToUpperInvariant();
-            if (id.Length <= 12)
+            // Short original id QS-####-##### is 13 chars: show exactly
+            // as-is. Only legacy long ids get grouped in 4s.
+            if (id.Length <= 13)
                 return id;
             var body = id.StartsWith("QS-") ? id.Substring(3).Replace("-", string.Empty) : id.Replace("-", string.Empty);
             var groups = new System.Collections.Generic.List<string>();

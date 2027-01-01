@@ -14,7 +14,7 @@
             <scanner:CameraView
                 x:Name="cameraView"
                 Grid.Row="0"
-                BarcodeSymbologies="QRCode,Code128"
+                BarcodeSymbologies="{Binding BarcodeSymbologies}"
                 CameraEnabled="{Binding IsCameraEnabled}"
                 OnDetectionFinishedCommand="{Binding DetectionFinishedCommand}"
                 TapToFocusEnabled="True"

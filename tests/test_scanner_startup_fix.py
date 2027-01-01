@@ -51,10 +51,31 @@ class FirstInstallFlow(unittest.TestCase):
         self.assertIn("sharedpref", read("QrSortable/Platforms/Android/Resources/xml/backup_rules.xml"))
         self.assertIn("cloud-backup", read("QrSortable/Platforms/Android/Resources/xml/data_extraction_rules.xml"))
     def test_version_bumped_for_upgrade_over_202(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.4</ApplicationDisplayVersion>",
+        self.assertIn("<ApplicationDisplayVersion>2.0.5</ApplicationDisplayVersion>",
                       read("QrSortable/QrSortable.csproj"))
-        self.assertIn('android:versionCode="21"',
+        self.assertIn('android:versionCode="22"',
                       read("QrSortable/Platforms/Android/AndroidManifest.xml"))
 
 if __name__ == "__main__":
     unittest.main()
+
+class ItemPhotoCapture(unittest.TestCase):
+    def test_force_frame_capture_no_barcode_needed(self):
+        x = read("QrSortable/Components/CoreFeatures/Scanner/Views/ItemDetailView.xaml")
+        self.assertIn('ForceFrameCapture="True"', x)
+        self.assertIn('CaptureNextFrame="{Binding IsCameraCapture}"', x)
+        self.assertIn('Command="{Binding CameraCommand}"', x)
+    def test_capture_guard_timeout_visible_alert(self):
+        vm = read("QrSortable/Components/CoreFeatures/Scanner/ViewModels/ItemDetailViewModel.cs")
+        self.assertIn("_capturePending", vm)
+        self.assertIn("FromSeconds(6)", vm)
+        self.assertIn("ItemDetailViewModel_NotCapture", vm)
+        self.assertIn("duplicate forced frame", vm)
+    def test_scanner_side_buttons_commands_exist(self):
+        vm = read("QrSortable/Components/CoreFeatures/Scanner/ViewModels/QrBrScannerViewModel.cs")
+        x = read("QrSortable/Components/CoreFeatures/Scanner/Views/QrBrScannerView.xaml")
+        for cmd in ("QrScanCommand", "BarcodeCommand"):
+            self.assertIn(cmd, vm); self.assertIn(cmd, x)
+        self.assertIn('BarcodeSymbologies="{Binding BarcodeSymbologies}"', x)
+        self.assertIn("BarcodeFormats.QRCode", vm)
+        self.assertIn("BarcodeFormats.Code128", vm)

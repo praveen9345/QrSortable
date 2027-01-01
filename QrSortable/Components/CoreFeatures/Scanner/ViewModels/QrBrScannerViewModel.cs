@@ -49,6 +49,18 @@
         [ObservableProperty]
         private bool _isCameraEnabled;
 
+        // Bottom-left QR / bottom-right barcode buttons switch symbology.
+        // These commands were bound in XAML but missing in the view model,
+        // so tapping them silently did nothing.
+        [ObservableProperty]
+        private BarcodeFormats _barcodeSymbologies = BarcodeFormats.QRCode | BarcodeFormats.Code128;
+
+        public RelayCommand QrScanCommand => new RelayCommand(() =>
+            BarcodeSymbologies = BarcodeFormats.QRCode);
+
+        public RelayCommand BarcodeCommand => new RelayCommand(() =>
+            BarcodeSymbologies = BarcodeFormats.Code128);
+
         [ObservableProperty]
         private string _flashLightOnOff;
 
