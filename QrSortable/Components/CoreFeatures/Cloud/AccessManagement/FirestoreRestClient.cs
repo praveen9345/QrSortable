@@ -61,6 +61,8 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                 case int i: return new Dictionary<string, object> { ["integerValue"] = i.ToString() };
                 case long l: return new Dictionary<string, object> { ["integerValue"] = l.ToString() };
                 case double d: return new Dictionary<string, object> { ["doubleValue"] = d };
+                case float f: return new Dictionary<string, object> { ["doubleValue"] = (double)f };
+                case decimal m: return new Dictionary<string, object> { ["doubleValue"] = (double)m };
                 case byte[] bytes: return new Dictionary<string, object> { ["bytesValue"] = Convert.ToBase64String(bytes) };
                 case Blob blob: return new Dictionary<string, object> { ["bytesValue"] = Convert.ToBase64String(blob.Bytes) };
                 case DateTime dt: return new Dictionary<string, object> { ["stringValue"] = dt.ToString("o") };
@@ -266,11 +268,18 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
 
         public T GetValue<T>(string field)
         {
-            if (!_fields.TryGetValue(field, out var value) || value == null) return default;
-            if (value is T typed) return typed;
-            if (typeof(T) == typeof(string)) return (T)(object)value.ToString();
-            if (typeof(T) == typeof(bool) && value is string bs) return (T)(object)bool.Parse(bs);
-            return (T)Convert.ChangeType(value, typeof(T));
+            // Upgrade safety: a legacy/malformed field must never crash sync.
+            try
+            {
+                if (!_fields.TryGetValue(field, out var value) || value == null) return default;
+                if (value is T typed) return typed;
+                if (typeof(T) == typeof(string)) return (T)(object)value.ToString();
+                if (typeof(T) == typeof(bool) && value is string bs &&
+                    bool.TryParse(bs, out var parsed)) return (T)(object)parsed;
+                return (T)Convert.ChangeType(value, typeof(T),
+                    System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch { return default; }
         }
 
         public T ConvertTo<T>()
@@ -285,7 +294,9 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                     if (prop.Name == "MultiuserId") prop.SetValue(obj, Id);
                     continue;
                 }
-                prop.SetValue(obj, ConvertForProperty(value, prop.PropertyType));
+                // One legacy/malformed field must not lose the whole document.
+                try { prop.SetValue(obj, ConvertForProperty(value, prop.PropertyType)); }
+                catch { /* keep default for this field, preserve the rest */ }
             }
             return obj;
         }
@@ -302,7 +313,11 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                 if (typeof(IList<string>).IsAssignableFrom(target) || target == typeof(List<string>))
                     return list.Select(x => x?.ToString() ?? string.Empty).ToList();
             }
-            return Convert.ChangeType(value, target);
+            if (target == typeof(Guid)) return Guid.Parse(value.ToString());
+            if (target == typeof(DateTime)) return DateTime.Parse(value.ToString(),
+                System.Globalization.CultureInfo.InvariantCulture);
+            return Convert.ChangeType(value, target,
+                System.Globalization.CultureInfo.InvariantCulture);
         }
     }
 
