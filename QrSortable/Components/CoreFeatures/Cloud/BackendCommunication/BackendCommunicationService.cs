@@ -39,15 +39,20 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
 
         public async Task<bool> ValidateMultiuserIdAsync(string multiuserId)
         {
-            var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
-
-            var collection = firestoreDb.Collection("StorageEntries");
-
-            var querySnapshot = await collection.WhereEqualTo("MultiuserId",
-                multiuserId).GetSnapshotAsync();
-
-            if (querySnapshot.Count == 0) return false;
-            return true;
+            if (string.IsNullOrWhiteSpace(multiuserId)) return false;
+            try
+            {
+                var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
+                var collection = firestoreDb.Collection("StorageEntries");
+                var querySnapshot = await collection.WhereEqualTo("MultiuserId",
+                    multiuserId.Trim()).GetSnapshotAsync();
+                return querySnapshot.Count > 0;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"ValidateMultiuserIdAsync failed: {ex.Message}");
+                return false;
+            }
         }
 
         /// <summary>
