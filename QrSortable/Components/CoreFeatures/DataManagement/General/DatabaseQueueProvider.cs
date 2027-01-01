@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.DataManagement.General
+namespace QrSortable.Components.CoreFeatures.DataManagement.General
 {
     using QrSortable.Components.CoreFeatures.DataManagement.Models;
     using System;
@@ -15,6 +15,13 @@
     {
         private readonly ConcurrentQueue<IDatabaseAction> _concurrentQueue;
         private readonly SemaphoreSlim _semaphore = new SemaphoreSlim(1, 1);
+
+        // True while a queued action is executing on this async flow.
+        // Nested database calls (e.g. GetGeneralInformationAsync adding the
+        // first row on a fresh install, ClearDatabaseAsync reading each set)
+        // must run inline: enqueueing them would wait forever on the
+        // semaphore held by the outer action - the first-launch splash hang.
+        private readonly AsyncLocal<bool> _inQueue = new AsyncLocal<bool>();
 
         /// <summary>
         ///     Constructor for the Databasecontextprovider. Sets up the priority queue.
@@ -35,9 +42,10 @@
         public async Task<bool> EnqueueDatabaseCallAsync(Func<CancellationToken, Task<bool>> databaseOperationAsync, 
             CancellationToken cancellationToken = default)
         {
+            if (_inQueue.Value) return await databaseOperationAsync(cancellationToken);
             var dbAction = new DatabaseAction<bool>();
 
-            var tcs = new TaskCompletionSource<bool>();
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             dbAction.AddAction(databaseOperationAsync, tcs);
 
             _concurrentQueue.Enqueue(dbAction);
@@ -58,9 +66,10 @@
         public async Task<DatabaseEntry> EnqueueDatabaseUpdateAsync(Func<CancellationToken, Task<DatabaseEntry>> databaseOperationAsync, 
             CancellationToken cancellationToken = default)
         {
+            if (_inQueue.Value) return await databaseOperationAsync(cancellationToken);
             var dbAction = new DatabaseAction<DatabaseEntry>();
 
-            var tcs = new TaskCompletionSource<DatabaseEntry>();
+            var tcs = new TaskCompletionSource<DatabaseEntry>(TaskCreationOptions.RunContinuationsAsynchronously);
             dbAction.AddAction(databaseOperationAsync, tcs);
 
             _concurrentQueue.Enqueue(dbAction);
@@ -83,9 +92,10 @@
             Func<CancellationToken, Task<IQueryable<DatabaseEntry>>> databaseOperationAsync,
             CancellationToken cancellationToken = default)
         {
+            if (_inQueue.Value) return await databaseOperationAsync(cancellationToken);
             var dbAction = new DatabaseAction<IQueryable<DatabaseEntry>>();
 
-            var tcs = new TaskCompletionSource<IQueryable<DatabaseEntry>>();
+            var tcs = new TaskCompletionSource<IQueryable<DatabaseEntry>>(TaskCreationOptions.RunContinuationsAsynchronously);
             dbAction.AddAction(databaseOperationAsync, tcs);
 
             _concurrentQueue.Enqueue(dbAction);
@@ -113,9 +123,10 @@
             Func<CancellationToken, Task<List<T>>> databaseOperationAsync,
             CancellationToken cancellationToken = default)
         {
+            if (_inQueue.Value) return await databaseOperationAsync(cancellationToken);
             var dbAction = new DatabaseAction<List<T>>();
 
-            var tcs = new TaskCompletionSource<List<T>>();
+            var tcs = new TaskCompletionSource<List<T>>(TaskCreationOptions.RunContinuationsAsynchronously);
             dbAction.AddAction(databaseOperationAsync, tcs);
 
             _concurrentQueue.Enqueue(dbAction);
@@ -138,7 +149,9 @@
                     if (action == null) throw new Exception("Dequeue Error");
 
 
-                    await action.ExecuteAsync(new CancellationToken());
+                    _inQueue.Value = true;
+                    try { await action.ExecuteAsync(new CancellationToken()); }
+                    finally { _inQueue.Value = false; }
                 }
             }
             catch (Exception e)
