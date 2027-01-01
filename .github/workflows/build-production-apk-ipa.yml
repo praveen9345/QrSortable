@@ -59,23 +59,31 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c Release -p:AndroidPackageFormats=apk -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/qrsortable-upload.keystore" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }} -p:RuntimeIdentifiers=android-arm64
+          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c Release -p:AndroidPackageFormats="apk;aab" -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/qrsortable-upload.keystore" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }} -p:RuntimeIdentifiers=android-arm64
         working-directory: ${{ env.PROJECT_PATH }}
-      - name: Verify and rename APK
+      - name: Verify and rename APK + AAB
         run: |
-          find ${{ env.PROJECT_PATH }}/bin -name "*.apk" -ls
+          find ${{ env.PROJECT_PATH }}/bin \( -name "*.apk" -o -name "*.aab" \) -ls
           APK=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.apk" | head -1); test -n "$APK"
+          AAB=$(find ${{ env.PROJECT_PATH }}/bin -name "*-Signed.aab" | head -1); test -n "$AAB"
           unzip -l "$APK" > /tmp/apk-list.txt
-          grep -q 'lib/arm64-v8a/' /tmp/apk-list.txt && echo 'arm64-v8a present'
-          grep -q 'lib_QrSortable.dll.so' /tmp/apk-list.txt && echo 'assemblies embedded OK'
-          grep -q 'AndroidManifest.xml' /tmp/apk-list.txt && echo 'manifest OK'
+          grep -q 'lib/arm64-v8a/' /tmp/apk-list.txt && echo 'APK arm64-v8a present'
+          grep -q 'lib_QrSortable.dll.so' /tmp/apk-list.txt && echo 'APK assemblies embedded OK'
+          grep -q 'AndroidManifest.xml' /tmp/apk-list.txt && echo 'APK manifest OK'
+          unzip -l "$AAB" > /tmp/aab-list.txt
+          grep -q 'base/manifest/AndroidManifest.xml' /tmp/aab-list.txt && echo 'AAB manifest OK'
+          grep -q 'base/lib/arm64-v8a/' /tmp/aab-list.txt && echo 'AAB arm64-v8a present'
+          grep -q 'BundleConfig.pb' /tmp/aab-list.txt && echo 'AAB bundle config OK'
           mkdir -p out
           cp "$APK" "out/QrSortable-production-arm64-v8a-Signed.apk"
+          cp "$AAB" "out/QrSortable-production-arm64-v8a-Signed.aab"
           ls -lh out/; sha256sum out/*
       - uses: actions/upload-artifact@v4
         with:
-          name: QrSortable-Production-APK-arm64-v8a
-          path: out/QrSortable-production-arm64-v8a-Signed.apk
+          name: QrSortable-Production-APK-AAB-arm64-v8a
+          path: |
+            out/QrSortable-production-arm64-v8a-Signed.apk
+            out/QrSortable-production-arm64-v8a-Signed.aab
           if-no-files-found: error
   build-production-ipa:
     name: Production IPA (signed, Mollie LIVE, no store upload)
