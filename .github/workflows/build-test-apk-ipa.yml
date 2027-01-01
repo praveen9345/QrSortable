@@ -3,9 +3,6 @@ name: Build Test APK + IPA
 # No store upload, no production, no Firebase. Remove before production if not needed.
 on:
   workflow_dispatch:
-  push:
-    branches: [rebuild-exact-test]
-    paths: ['.github/workflows/build-test-apk-ipa.yml']
 permissions:
   contents: read
 concurrency:
