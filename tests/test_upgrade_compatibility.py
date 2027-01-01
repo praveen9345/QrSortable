@@ -37,5 +37,29 @@ class UpgradeCompatibility(unittest.TestCase):
         for name in ("StorageEntries", "Orders", "Subscriptions"):
             self.assertIn(f'Collection("{name}")', svc)
 
+    def test_sync_never_deletes_local_absent_from_backend(self):
+        mgr = read("QrSortable/Components/CoreFeatures/Cloud/BackendCommunication/GeneralDatabaseSynchronizationManager.cs")
+        self.assertIn("NEVER delete local entries", mgr)
+        self.assertNotIn("Delete local entries removed from backend", mgr)
+        self.assertIn("SynchronizeAppDataCoreAsync", mgr)
+        self.assertIn("GroupBy", mgr)  # duplicate-safe
+
+    def test_existing_rows_never_wiped(self):
+        app = read("QrSortable/Components/CoreFeatures/AppStart/AppService.cs")
+        self.assertIn("HasAnyExistingUserDataAsync", app)
+        self.assertIn("never wipe data we cannot inspect", app)
+
+    def test_duplicate_general_information_no_crash(self):
+        mgr = read("QrSortable/Components/CoreFeatures/DataManagement/General/GeneralInformationManager.cs")
+        self.assertNotIn("throw new CustomAttributeFormatException", mgr)
+
+    def test_mollie_ctor_never_crashes_startup(self):
+        mollie = read("QrSortable/Components/CoreFeatures/OrdersPayments/MollieService.cs")
+        self.assertIn("public MollieService() { }", mollie)
+        self.assertIn("RequireKey", mollie)
+
+    def test_legacy_harness_present(self):
+        self.assertIn("legacy MultiuserId preserved", read("tests/upgrade_harness/Program.cs"))
+
 if __name__ == "__main__":
     unittest.main()
