@@ -1,9 +1,12 @@
-﻿namespace QrSortable
+namespace QrSortable
 {
     using CommunityToolkit.Mvvm.Messaging;
     using QrSortable.Components.CoreFeatures.AppStart;
     using QrSortable.Components.Logging;
+    using QrSortable.Components.PlatformUtils;
+    using QrSortable.Components.UiFunctionality.Navigation;
     using QrSortable.Components.UiFunctionality.Navigation.Helper;
+    using QrSortable.Components.UiFunctionality.Navigation.Views;
 
     /// <summary>
     /// Cross-platform application entry.
@@ -85,7 +88,20 @@
 
                     _logger.Log("Before OnStartAsync");
 
-                    await _appService.OnStartAsync();
+                    // Splash safety net: Android shows MainPage (logo, no
+                    // button) until startup navigates away, so a hung or
+                    // failed startup must never strand the user there.
+                    var startup = _appService.OnStartAsync();
+                    var finished = await Task.WhenAny(startup, Task.Delay(TimeSpan.FromSeconds(30)));
+                    if (finished != startup)
+                    {
+                        _logger.Log("OnStartAsync timeout - navigating to RootView");
+                        await ServiceHelper.GetService<INavigationService>().Navigate<RootView>();
+                    }
+                    else
+                    {
+                        await startup; // surface any startup exception
+                    }
 
                     _logger.Log("After OnStartAsync");
                 });
@@ -95,6 +111,12 @@
             catch (Exception ex)
             {
                 _logger.LogException(ex);
+                try
+                {
+                    await MainThread.InvokeOnMainThreadAsync(async () =>
+                        await ServiceHelper.GetService<INavigationService>().Navigate<RootView>());
+                }
+                catch { /* already navigated / shell not ready */ }
             }
         }
 
