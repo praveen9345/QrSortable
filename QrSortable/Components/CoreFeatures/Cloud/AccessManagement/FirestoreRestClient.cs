@@ -65,7 +65,7 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                 case decimal m: return new Dictionary<string, object> { ["doubleValue"] = (double)m };
                 case byte[] bytes: return new Dictionary<string, object> { ["bytesValue"] = Convert.ToBase64String(bytes) };
                 case Blob blob: return new Dictionary<string, object> { ["bytesValue"] = Convert.ToBase64String(blob.Bytes) };
-                case DateTime dt: return new Dictionary<string, object> { ["stringValue"] = dt.ToString("o") };
+                case DateTime dt: return new Dictionary<string, object> { ["stringValue"] = dt.ToString("o", System.Globalization.CultureInfo.InvariantCulture) };
                 case IEnumerable seq:
                     return new Dictionary<string, object>
                     {
@@ -85,9 +85,18 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
         {
             if (v.TryGetProperty("stringValue", out var s)) return s.GetString() ?? string.Empty;
             if (v.TryGetProperty("booleanValue", out var b)) return b.GetBoolean();
-            if (v.TryGetProperty("integerValue", out var i)) return long.Parse(i.GetString());
-            if (v.TryGetProperty("doubleValue", out var d)) return d.GetDouble();
-            if (v.TryGetProperty("bytesValue", out var by)) return Convert.FromBase64String(by.GetString());
+            // Legacy/malformed values decode to null, never crash sync.
+            if (v.TryGetProperty("integerValue", out var i))
+                return long.TryParse(i.GetString(), out var lv) ? lv : null;
+            if (v.TryGetProperty("doubleValue", out var d))
+                return d.ValueKind == JsonValueKind.Number ? d.GetDouble()
+                    : double.TryParse(d.GetString(), System.Globalization.NumberStyles.Any,
+                        System.Globalization.CultureInfo.InvariantCulture, out var dv) ? dv : null;
+            if (v.TryGetProperty("bytesValue", out var by))
+            {
+                try { return Convert.FromBase64String(by.GetString() ?? string.Empty); }
+                catch { return null; }
+            }
             if (v.TryGetProperty("timestampValue", out var t)) return t.GetString() ?? string.Empty;
             if (v.TryGetProperty("arrayValue", out var a))
             {
@@ -192,17 +201,37 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                         }
                     }
             };
-            if (_limit.HasValue) structured["limit"] = _limit.Value;
-
-            using var doc = await FirestoreRest.SendAsync(HttpMethod.Post,
-                $"{FirestoreRest.Base(_db.ProjectId)}:runQuery",
-                new Dictionary<string, object> { ["structuredQuery"] = structured });
-
+            // Paginate so large legacy accounts do not hang/time out on
+            // one huge response. Order by document name for stable pages.
+            structured["orderBy"] = new[]
+            {
+                new Dictionary<string, object>
+                {
+                    ["field"] = new Dictionary<string, object> { ["fieldPath"] = "__name__" },
+                    ["direction"] = "ASCENDING"
+                }
+            };
             var docs = new List<DocumentSnapshot>();
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                foreach (var row in doc.RootElement.EnumerateArray())
-                    if (row.TryGetProperty("document", out var d))
-                        docs.Add(FirestoreRest.ParseDocument(_db, _collection, d));
+            int pageSize = _limit ?? 50;
+            int offset = 0;
+            while (true)
+            {
+                structured["limit"] = pageSize;
+                structured["offset"] = offset;
+                using var doc = await FirestoreRest.SendAsync(HttpMethod.Post,
+                    $"{FirestoreRest.Base(_db.ProjectId)}:runQuery",
+                    new Dictionary<string, object> { ["structuredQuery"] = structured });
+                int pageCount = 0;
+                if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    foreach (var row in doc.RootElement.EnumerateArray())
+                        if (row.TryGetProperty("document", out var d))
+                        {
+                            docs.Add(FirestoreRest.ParseDocument(_db, _collection, d));
+                            pageCount++;
+                        }
+                if (_limit.HasValue || pageCount < pageSize) break;
+                offset += pageCount;
+            }
             return new QuerySnapshot(docs);
         }
     }
@@ -311,7 +340,8 @@ namespace QrSortable.Components.CoreFeatures.Cloud.AccessManagement.Proxy
                     return list.Select(x => x is byte[] b ? b
                         : Convert.FromBase64String(x.ToString())).ToList();
                 if (typeof(IList<string>).IsAssignableFrom(target) || target == typeof(List<string>))
-                    return list.Select(x => x?.ToString() ?? string.Empty).ToList();
+                    return list.Select(x => x is byte[] b ? Convert.ToBase64String(b)
+                        : x?.ToString() ?? string.Empty).ToList();
             }
             if (target == typeof(Guid)) return Guid.Parse(value.ToString());
             if (target == typeof(DateTime)) return DateTime.Parse(value.ToString(),
