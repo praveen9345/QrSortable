@@ -31,6 +31,8 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments
                 throw new InvalidOperationException("Mollie API key not configured for this build.");
             if (MOLLIE_TEST_MODE && !MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
                 throw new InvalidOperationException("TEST MODE build requires a Mollie test_ key; live key rejected.");
+            if (!MOLLIE_TEST_MODE && MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
+                throw new InvalidOperationException("Production build must not use a Mollie test_ key.");
             return MOLLIE_API_KEY;
         }
 
