@@ -55,6 +55,30 @@ namespace QrSortable.Components.CoreFeatures.Cloud.BackendCommunication
             }
         }
 
+        public async Task<bool?> IsMultiuserIdInUseAsync(string multiuserId)
+        {
+            if (string.IsNullOrWhiteSpace(multiuserId)) return null;
+            try
+            {
+                var firestoreDb = await FirestoreDbFactory.CreateAsync(FirebaseConfig.PROJECT_ID);
+                foreach (var collectionName in new[] { "StorageEntries", "Orders", "Subscriptions" })
+                {
+                    var snapshot = await firestoreDb.Collection(collectionName)
+                        .WhereEqualTo("MultiuserId", multiuserId.Trim())
+                        .Limit(1)
+                        .GetSnapshotAsync();
+                    if (snapshot.Count > 0)
+                        return true;
+                }
+                return false;
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"IsMultiuserIdInUseAsync failed: {ex.Message}");
+                return null;
+            }
+        }
+
         /// <summary>
         /// Inserts a DTO into Firestore by appending a new document (auto-generated id).
         /// </summary>

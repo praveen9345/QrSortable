@@ -16,14 +16,20 @@ extracting the APK/IPA gets full Firestore admin.
   (`FirestoreRestClient.cs`); no credential is embedded.
 - Every query must be scoped by `MultiuserId`; unscoped collection reads
   throw. `GetAllAsync` and order updates are now scoped too (they were not).
-- New MultiuserIds are 128-bit random (`QS-<32 hex>`); legacy ids were
-  9 digits and guessable. Existing installs keep their id until re-shared.
+- New MultiuserIds are the original short format `QS-####-#####`
+  (user decision 2027-01-01 for easy sharing, after warning). Existing
+  installs keep their id (short or 128-bit `QS-<32 hex>`) unchanged.
+  Generation uses a cryptographic RNG and, when online, a bounded
+  Firestore collision check (StorageEntries/Orders/Subscriptions);
+  offline first install is never blocked.
 
 ## Critical residual risk (needs console change, not done per instruction)
 Firestore rules are currently public read/write. Anyone who knows/guesses a
 MultiuserId can read/write that user's documents via REST, and rules do not
-stop enumeration attempts. The strong id + scoping reduce exposure but do
-not fix public rules.
+stop enumeration attempts. Short ids (~810M possibilities) are
+guessable/enumerable, so this residual risk is higher than with the
+128-bit ids; it was accepted by the user for shareability. Scoping
+alone does not fix public rules.
 
 Proper fix when console changes are allowed:
 1. Set Firestore rules to deny all client access.

@@ -12,8 +12,11 @@ class FirebaseWiring(unittest.TestCase):
         client = self.read("QrSortable/Components/CoreFeatures/Cloud/AccessManagement/FirestoreRestClient.cs")
         self.assertIn("must be scoped by MultiuserId", client)
         self.assertIn("Unscoped collection reads are refused", client)
-    def test_strong_multiuser_id(self):
-        self.assertIn("RandomNumberGenerator.GetBytes(16)",
-                      self.read("QrSortable/Components/CoreFeatures/AppStart/AppService.cs"))
+    def test_short_multiuser_id_crypto_rng_user_decision(self):
+        # User chose original short QS-####-##### after guessability warning;
+        # generation must still use cryptographic RNG + collision check.
+        app = self.read("QrSortable/Components/CoreFeatures/AppStart/AppService.cs")
+        self.assertIn("RandomNumberGenerator.GetInt32(1000, 10000)", app)
+        self.assertIn("IsMultiuserIdInUseAsync", app)
 if __name__ == "__main__":
     unittest.main()

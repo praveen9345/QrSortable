@@ -3,6 +3,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
     using QrSortable.Components.CoreFeatures.DataManagement;
     using QrSortable.Components.CoreFeatures.DataManagement.Backend;
     using QrSortable.Components.CoreFeatures.DataManagement.General;
+    using QrSortable.Components.CoreFeatures.Cloud.BackendCommunication;
     using QrSortable.Components.CoreFeatures.DataManagement.General.Models;
     using QrSortable.Components.CoreFeatures.Onboarding.Views;
     using QrSortable.Components.CoreFeatures.Settings;
@@ -261,7 +262,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
                 // Generate multiuser ID if missing
                 if (needsMultiuserId)
                 {
-                    await _generalInformationManager.UpdateTheMultiuserIdAsync(GenerateMultiuserId());
+                    await _generalInformationManager.UpdateTheMultiuserIdAsync(await GenerateUniqueMultiuserIdAsync());
                 }
             }
         }
@@ -283,10 +284,47 @@ namespace QrSortable.Components.CoreFeatures.AppStart
 
         private string GenerateMultiuserId()
         {
-            // 128-bit capability id: it scopes all cloud data for this user,
-            // so it must not be guessable (legacy ids were 9 digits).
-            var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
-            return "QS-" + Convert.ToHexString(bytes).ToUpperInvariant();
+            // Original short format QS-####-##### (user decision 2027-01-01,
+            // easy to read/share/type). Cryptographic RNG; first digit of
+            // each segment is non-zero, exactly like the original ids.
+            // RESIDUAL RISK (accepted by user after warning): ~810M
+            // possibilities is guessable/enumerable while Firestore rules
+            // are public - see docs/FIREBASE-SECURITY.md. Existing long
+            // (QS-<32 hex>) and short ids are preserved unchanged; a new
+            // id is generated only when MultiUserId is missing.
+            int first = System.Security.Cryptography.RandomNumberGenerator.GetInt32(1000, 10000);
+            int second = System.Security.Cryptography.RandomNumberGenerator.GetInt32(10000, 100000);
+            return $"QS-{first}-{second}";
+        }
+
+        // Collision safety for the short id space: when online, check
+        // Firestore (StorageEntries/Orders/Subscriptions) and regenerate
+        // on a hit, bounded retries. Offline/timeout/error accepts the
+        // candidate - onboarding must never block indefinitely. A user
+        // whose id has no cloud documents yet cannot be detected.
+        private async Task<string> GenerateUniqueMultiuserIdAsync()
+        {
+            string candidate = GenerateMultiuserId();
+            try
+            {
+                var backend = ServiceHelper.GetService<IBackendCommunicationService>();
+                for (int attempt = 0; attempt < 5; attempt++)
+                {
+                    var check = backend.IsMultiuserIdInUseAsync(candidate);
+                    var finished = await Task.WhenAny(check, Task.Delay(TimeSpan.FromSeconds(4)));
+                    if (finished != check)
+                        break; // timeout: accept candidate, never block first install
+                    bool? inUse = await check;
+                    if (inUse != true)
+                        break; // false = free, null = unknown/offline: accept
+                    candidate = GenerateMultiuserId();
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogException(ex);
+            }
+            return candidate;
         }
 
         /// <summary>
