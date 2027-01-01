@@ -3,8 +3,6 @@ name: Rebuild Exact Test (Android + iOS)
 # TEST ONLY: no store release, no production. Remove before production release if not needed.
 on:
   workflow_dispatch:
-  push:
-    branches: [rebuild-exact-test]
 permissions:
   contents: read
 concurrency:
