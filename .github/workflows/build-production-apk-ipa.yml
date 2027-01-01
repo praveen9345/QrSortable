@@ -59,7 +59,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c Release -p:AndroidPackageFormats="apk;aab" -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/qrsortable-upload.keystore" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }} -p:RuntimeIdentifiers=android-arm64
+          dotnet build QrSortable.csproj -f net9.0-android -p:TargetFrameworks=net9.0-android -c Release -p:AndroidPackageFormats=apk%3Baab -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/qrsortable-upload.keystore" -p:AndroidSigningStorePass="$ANDROID_KEYSTORE_PASSWORD" -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass="$ANDROID_KEY_PASSWORD" -p:EmbedAssembliesIntoApk=true -p:AndroidUseFastDeployment=false -p:MollieTestMode=false -p:MollieApiKey=${{ secrets.MOLLIE_LIVE_API_KEY }} -p:RuntimeIdentifiers=android-arm64
         working-directory: ${{ env.PROJECT_PATH }}
       - name: Verify and rename APK + AAB
         run: |
