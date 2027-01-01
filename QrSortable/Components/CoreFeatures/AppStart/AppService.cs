@@ -249,7 +249,7 @@ namespace QrSortable.Components.CoreFeatures.AppStart
             // 128-bit capability id: it scopes all cloud data for this user,
             // so it must not be guessable (legacy ids were 9 digits).
             var bytes = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
-            return "QS-" + Convert.ToHexString(bytes).ToLowerInvariant();
+            return "QS-" + Convert.ToHexString(bytes).ToUpperInvariant();
         }
 
         /// <summary>
