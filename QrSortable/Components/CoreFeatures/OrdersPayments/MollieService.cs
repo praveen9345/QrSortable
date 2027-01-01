@@ -14,10 +14,25 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments
 
     public class MollieService : IMollieService
     {
-        private readonly PaymentClient _paymentClient;
-        private readonly CustomerClient _customerClient;
-        private readonly SubscriptionClient _subscriptionClient;
-        private readonly MandateClient _mandateClient;
+        // Lazy: constructing this service (via SubscriptionService at
+        // startup) must never crash the app for existing users if a
+        // build is missing its key; only payment use may fail.
+        private PaymentClient _paymentClientBacking;
+        private CustomerClient _customerClientBacking;
+        private SubscriptionClient _subscriptionClientBacking;
+        private MandateClient _mandateClientBacking;
+        private PaymentClient _paymentClient => _paymentClientBacking ??= new PaymentClient(RequireKey());
+        private CustomerClient _customerClient => _customerClientBacking ??= new CustomerClient(RequireKey());
+        private SubscriptionClient _subscriptionClient => _subscriptionClientBacking ??= new SubscriptionClient(RequireKey());
+        private MandateClient _mandateClient => _mandateClientBacking ??= new MandateClient(RequireKey());
+        private static string RequireKey()
+        {
+            if (string.IsNullOrWhiteSpace(MOLLIE_API_KEY))
+                throw new InvalidOperationException("Mollie API key not configured for this build.");
+            if (MOLLIE_TEST_MODE && !MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
+                throw new InvalidOperationException("TEST MODE build requires a Mollie test_ key; live key rejected.");
+            return MOLLIE_API_KEY;
+        }
 
         // Key injected at build time via -p:MollieApiKey=... (CI secret), never committed.
         // Test builds pass -p:MollieTestMode=true + test_ key; live_ keys rejected there.
@@ -28,18 +43,7 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments
         private static readonly bool MOLLIE_TEST_MODE =
             string.Equals(GetAssemblyMetadata("MollieTestMode"), "true", StringComparison.OrdinalIgnoreCase);
 
-        public MollieService()
-        {
-            if (string.IsNullOrWhiteSpace(MOLLIE_API_KEY))
-                throw new InvalidOperationException("Mollie API key not configured for this build.");
-            if (MOLLIE_TEST_MODE && !MOLLIE_API_KEY.StartsWith("test_", StringComparison.Ordinal))
-                throw new InvalidOperationException("TEST MODE build requires a Mollie test_ key; live key rejected.");
-
-            _paymentClient = new PaymentClient(MOLLIE_API_KEY);
-            _customerClient = new CustomerClient(MOLLIE_API_KEY);
-            _subscriptionClient = new SubscriptionClient(MOLLIE_API_KEY);
-            _mandateClient = new MandateClient(MOLLIE_API_KEY);
-        }
+        public MollieService() { }
 
         // --------------- One-time Payment ----------------
         public async Task<PaymentResponse> CreatePaymentAsync(decimal amount, string currency, string paymentMethod, string description, string customerEmail = null)
