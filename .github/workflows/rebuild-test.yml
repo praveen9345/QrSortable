@@ -150,7 +150,7 @@ jobs:
         run: |
           grep -q 'net9.0-android;net9.0-ios' QrSortable/QrSortable.csproj
           grep -q 'com.danfe.qrsortable' QrSortable/QrSortable.csproj
-          grep -q '<ApplicationDisplayVersion>2.0.1' QrSortable/QrSortable.csproj
+          grep -q '<ApplicationDisplayVersion>2.0.2' QrSortable/QrSortable.csproj
           for f in AppResources.resx AppResources.de.resx AppResources.es.resx AppResources.fr.resx; do test -s "QrSortable/Components/UiFunctionality/Localization/$f" && echo "OK $f"; done
       - name: Website test endpoints
         run: |
