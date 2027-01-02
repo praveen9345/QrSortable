@@ -234,6 +234,12 @@
   <data name="CodeGeneratorViewModel_FreeSampleErrorText" xml:space="preserve">
     <value>Das kostenlose Muster-PDF konnte nicht erstellt werden. Bitte erneut versuchen.</value>
   </data>
+  <data name="CodeGeneratorViewModel_GuideText" xml:space="preserve"><value>Etiketten-Ratgeber öffnen</value></data>
+  <data name="CodeGeneratorViewModel_ReviewsText" xml:space="preserve"><value>Bewertungen &amp; Feedback</value></data>
+  <data name="PaymentShipmentViewModel_VoucherText" xml:space="preserve"><value>Gutscheincode</value></data>
+  <data name="PaymentShipmentViewModel_VoucherApplyText" xml:space="preserve"><value>Anwenden</value></data>
+  <data name="PaymentShipmentViewModel_VoucherSavedText" xml:space="preserve"><value>Code gespeichert. Er wird an der Kasse vom Server geprüft. Noch kein Rabatt angewendet.</value></data>
+  <data name="PaymentShipmentViewModel_VoucherInvalidText" xml:space="preserve"><value>Dieser Gutschein ist nicht gültig.</value></data>
   <data name="CodeGeneratorViewModel_MissingTitle" xml:space="preserve">
     <value>Fehlende Auswahl</value>
   </data>

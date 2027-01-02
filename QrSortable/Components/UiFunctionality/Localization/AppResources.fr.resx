@@ -234,6 +234,12 @@
   <data name="CodeGeneratorViewModel_FreeSampleErrorText" xml:space="preserve">
     <value>Impossible de créer l'échantillon PDF gratuit. Veuillez réessayer.</value>
   </data>
+  <data name="CodeGeneratorViewModel_GuideText" xml:space="preserve"><value>Ouvrir le guide des étiquettes</value></data>
+  <data name="CodeGeneratorViewModel_ReviewsText" xml:space="preserve"><value>Avis et retours</value></data>
+  <data name="PaymentShipmentViewModel_VoucherText" xml:space="preserve"><value>Code promo</value></data>
+  <data name="PaymentShipmentViewModel_VoucherApplyText" xml:space="preserve"><value>Appliquer</value></data>
+  <data name="PaymentShipmentViewModel_VoucherSavedText" xml:space="preserve"><value>Code enregistré. Il sera vérifié par le serveur au paiement. Aucune remise appliquée pour le moment.</value></data>
+  <data name="PaymentShipmentViewModel_VoucherInvalidText" xml:space="preserve"><value>Ce code n’est pas valide.</value></data>
   <data name="CodeGeneratorViewModel_MissingTitle" xml:space="preserve">
     <value>Sélection manquante</value>
   </data>

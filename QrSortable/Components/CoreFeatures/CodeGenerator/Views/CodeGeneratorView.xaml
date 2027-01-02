@@ -170,7 +170,22 @@
                             </CollectionView.ItemTemplate>
                         </CollectionView>
 
-                    </VerticalStackLayout>
+                        <Button
+                        Margin="20,0,20,10"
+                        BackgroundColor="Transparent"
+                        Command="{Binding OpenGuideCommand}"
+                        FontSize="16"
+                        Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[CodeGeneratorViewModel_GuideText]}"
+                        TextColor="{StaticResource Primary}" />
+                    <Button
+                        Margin="20,0,20,20"
+                        BackgroundColor="Transparent"
+                        Command="{Binding OpenReviewsCommand}"
+                        FontSize="16"
+                        Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[CodeGeneratorViewModel_ReviewsText]}"
+                        TextColor="{StaticResource Primary}" />
+
+                </VerticalStackLayout>
 
                     <VerticalStackLayout Spacing="5">
                         <Label

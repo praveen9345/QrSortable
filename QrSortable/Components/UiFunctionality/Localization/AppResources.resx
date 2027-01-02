@@ -234,6 +234,12 @@
   <data name="CodeGeneratorViewModel_FreeSampleErrorText" xml:space="preserve">
     <value>Could not create the free sample PDF. Please try again.</value>
   </data>
+  <data name="CodeGeneratorViewModel_GuideText" xml:space="preserve"><value>Open label guide</value></data>
+  <data name="CodeGeneratorViewModel_ReviewsText" xml:space="preserve"><value>Reviews &amp; feedback</value></data>
+  <data name="PaymentShipmentViewModel_VoucherText" xml:space="preserve"><value>Voucher code</value></data>
+  <data name="PaymentShipmentViewModel_VoucherApplyText" xml:space="preserve"><value>Apply</value></data>
+  <data name="PaymentShipmentViewModel_VoucherSavedText" xml:space="preserve"><value>Code saved. It will be checked by the server at checkout. No discount applied yet.</value></data>
+  <data name="PaymentShipmentViewModel_VoucherInvalidText" xml:space="preserve"><value>This voucher is not valid.</value></data>
   <data name="CodeGeneratorViewModel_MissingTitle" xml:space="preserve">
     <value>Missing selection</value>
   </data>

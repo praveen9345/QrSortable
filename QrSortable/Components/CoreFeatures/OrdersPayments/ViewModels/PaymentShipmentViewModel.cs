@@ -243,6 +243,35 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
             await NavigationService.Navigate<BankTransferView>(_product);
         });
 
+        // Voucher sync with website: client NEVER decides a discount.
+        // Website voucher is server-validated and not yet enabled in
+        // production, so the app only saves the normalized code (same
+        // storage key as website) and applies NO discount until a server
+        // endpoint validates it. No total/payment amount is changed here.
+        [ObservableProperty]
+        private string _voucherCode = Preferences.Get("qrs_voucher_code", string.Empty);
+
+        [ObservableProperty]
+        private string _voucherMessage = string.Empty;
+
+        public static string NormalizeVoucherCode(string raw) =>
+            new string((raw ?? string.Empty).Trim().ToUpperInvariant()
+                .Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray())
+                .Substring(0, Math.Min(32, new string((raw ?? string.Empty).Trim().ToUpperInvariant()
+                    .Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray()).Length));
+
+        public RelayCommand ApplyVoucherCommand => new RelayCommand(() =>
+        {
+            VoucherCode = NormalizeVoucherCode(VoucherCode);
+            if (string.IsNullOrWhiteSpace(VoucherCode))
+            {
+                VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherInvalidText;
+                return;
+            }
+            Preferences.Set("qrs_voucher_code", VoucherCode);
+            VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherSavedText;
+        });
+
         public AsyncRelayCommand PaymentByCardCommand => new AsyncRelayCommand(async () =>
         {
             if (!ValidateFields()) return;

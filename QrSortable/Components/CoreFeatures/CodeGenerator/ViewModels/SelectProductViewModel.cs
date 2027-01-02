@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
+namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -112,7 +112,7 @@
                     Title = AppResources.SelectProductViewModel_StandardPack48QRTitle,
                     Description = AppResources.SelectProductViewModel_StandardPack48QRDiscription,
                     Price = string.Format(AppResources.SelectProductViewModel_StandardPack48QRPrice,
-                    await GetFormattedPrice(15)),
+                    await GetFormattedPrice(14.99m)),
                     IsNew = true,
                     ImageUrl = "qr_standerd_pack_1.png"
                 },
@@ -121,7 +121,7 @@
                     Title = AppResources.SelectProductViewModel_StandardPack48BrTitle,
                     Description = AppResources.SelectProductViewModel_StandardPack48BrDiscription,
                     Price = string.Format(AppResources.SelectProductViewModel_StandardPack48BrPrice,
-                    await GetFormattedPrice(15)),
+                    await GetFormattedPrice(14.99m)),
                      IsNew = true,
                     ImageUrl = "br_standerd_pack_1.png"
                 },
@@ -130,7 +130,7 @@
                     Title = AppResources.SelectProductViewModel_LargePack100QRTitle,
                     Description = AppResources.SelectProductViewModel_LargePack100QRDiscription,
                     Price = string.Format(AppResources.SelectProductViewModel_LargePack100QRPrice,
-                    await GetFormattedPrice(30)),
+                    await GetFormattedPrice(24.99m)),
                     IsNew = true,
                     ImageUrl = "qr_large_pack_1.png"
                 }
@@ -164,7 +164,7 @@
                 _ => "€"
             };
 
-            return $"{symbol}{price:0}";
+            return $"{symbol}{price:0.00}";
         }
     }
 }

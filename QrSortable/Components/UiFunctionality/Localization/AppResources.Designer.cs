@@ -674,6 +674,36 @@ namespace QrSortable.Components.UiFunctionality.Localization
             }
         }
 
+        public static string CodeGeneratorViewModel_GuideText
+        {
+            get { return ResourceManager.GetString("CodeGeneratorViewModel_GuideText", resourceCulture); }
+        }
+
+        public static string CodeGeneratorViewModel_ReviewsText
+        {
+            get { return ResourceManager.GetString("CodeGeneratorViewModel_ReviewsText", resourceCulture); }
+        }
+
+        public static string PaymentShipmentViewModel_VoucherText
+        {
+            get { return ResourceManager.GetString("PaymentShipmentViewModel_VoucherText", resourceCulture); }
+        }
+
+        public static string PaymentShipmentViewModel_VoucherApplyText
+        {
+            get { return ResourceManager.GetString("PaymentShipmentViewModel_VoucherApplyText", resourceCulture); }
+        }
+
+        public static string PaymentShipmentViewModel_VoucherSavedText
+        {
+            get { return ResourceManager.GetString("PaymentShipmentViewModel_VoucherSavedText", resourceCulture); }
+        }
+
+        public static string PaymentShipmentViewModel_VoucherInvalidText
+        {
+            get { return ResourceManager.GetString("PaymentShipmentViewModel_VoucherInvalidText", resourceCulture); }
+        }
+
         /// <summary>
         ///   Looks up a localized string similar to MissingTitle Text!!.
         /// </summary>

@@ -544,6 +544,22 @@
                         </StackLayout>
                     </Border>
 
+                    <!--  Voucher code (website sync; server-validated, no client discount)  -->
+                    <StackLayout Margin="10,10,20,0" Orientation="Horizontal">
+                        <Entry
+                            HorizontalOptions="FillAndExpand"
+                            Placeholder="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[PaymentShipmentViewModel_VoucherText]}"
+                            Text="{Binding VoucherCode}" />
+                        <Button
+                            Command="{Binding ApplyVoucherCommand}"
+                            Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[PaymentShipmentViewModel_VoucherApplyText]}" />
+                    </StackLayout>
+                    <Label
+                        Margin="10,0,20,0"
+                        FontSize="14"
+                        Text="{Binding VoucherMessage}"
+                        TextColor="{StaticResource Primary}" />
+
                     <!--  Payment status message  -->
                     <Label
                         Margin="10,10,10,0"

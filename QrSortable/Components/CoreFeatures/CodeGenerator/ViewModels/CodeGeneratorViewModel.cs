@@ -301,6 +301,14 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
             }
         });
 
+        // Website sync links (production routes only, so no 404 before the
+        // SEO guide page is deployed to production).
+        public AsyncRelayCommand OpenGuideCommand => new AsyncRelayCommand(async () =>
+            await Browser.Default.OpenAsync("https://www.qrsortable.com/features/qr-code-generator-storage"));
+
+        public AsyncRelayCommand OpenReviewsCommand => new AsyncRelayCommand(async () =>
+            await Browser.Default.OpenAsync("https://www.qrsortable.com/app-feedback"));
+
         public AsyncRelayCommand BuyNowCommand => new AsyncRelayCommand(async () =>
         {
 
