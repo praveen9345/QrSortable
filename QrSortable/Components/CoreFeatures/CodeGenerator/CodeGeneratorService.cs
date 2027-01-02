@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.CodeGenerator
+namespace QrSortable.Components.CoreFeatures.CodeGenerator
 {
     using QRCoder;
     using QrSortable.Components.CoreFeatures.CodeGenerator.Helper;
@@ -63,7 +63,11 @@
                     // 3. Create QR code data
                     var qrData = qrGenerator.CreateQrCode(encrypted, QRCodeGenerator.ECCLevel.Q);
                     int moduleCount = qrData.ModuleMatrix.Count;
-                    float moduleSize = (float)qrSize / moduleCount;
+                    // Branding v3: white quiet zone around the QR modules so
+                    // the frame/branding can never touch the code and old
+                    // scanners keep reading new labels (payload unchanged).
+                    const int qrQuietZonePx = 28;
+                    float moduleSize = (float)(qrSize - 2 * qrQuietZonePx) / moduleCount;
 
                     using var bitmap = new SKBitmap(qrSize, totalHeight);
                     using var canvas = new SKCanvas(bitmap);
@@ -85,7 +89,7 @@
                         {
                             if (qrData.ModuleMatrix[y][x])
                             {
-                                canvas.DrawRect(x * moduleSize, y * moduleSize + textHeight, moduleSize, moduleSize, qrPaint);
+                                canvas.DrawRect(qrQuietZonePx + x * moduleSize, qrQuietZonePx + y * moduleSize + textHeight, moduleSize, moduleSize, qrPaint);
                             }
                         }
                     }
@@ -111,7 +115,7 @@
             });
         }
 
-        public async Task<List<ImageSource>> GenerateBarcodesAsync(string tag = "", int noOfPage = 1, string pageType = "A4")
+        public async Task<List<ImageSource>> GenerateBarcodesAsync(string tag = "", int noOfPage = 1, string pageType = "A4", string hexColor = "#000000")
         {
             return await Task.Run(() =>
             {
@@ -120,11 +124,18 @@
                 var barcodeImages = new List<ImageSource>();
 
                 int barcodeWidth = 1400;
-                int barcodeHeight = 300;
+                int barcodeHeight = 520; // taller bars: fills the v3 frame, easier to scan
                 int textHeight = 100;
                 int totalHeight = barcodeHeight + (textHeight * 2);
 
                 var random = new Random();
+
+                // Whole barcode label is black-and-white (user rule):
+                // frame, code, tag, logo, qrsortable.com and bars are all
+                // black whatever hexColor a caller passes. QR labels keep
+                // the selected colour (see GenerateQrCodesAsync).
+                _ = hexColor;
+                SKColor brandingColor = SKColors.Black;
 
                 var topFont = new SKFont(SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold), 80);
                 var bottomFont = new SKFont(SKTypeface.FromFamilyName("Arial", SKFontStyle.Bold), 65);
@@ -133,6 +144,10 @@
                 {
                     string input = GenerateRandomCode(random);
 
+                    // Payload unchanged (branding v3): the encoded suffix
+                    // stays "#000000" whatever colour the user selected,
+                    // so scanning/DB/Firestore behaviour is identical and
+                    // old labels keep working.
                     string inputColor = input + "#000000";
                     string encrypted;
                     try { encrypted = _aesHelper.Encrypt(inputColor); }
@@ -165,9 +180,9 @@
                     using var canvas = new SKCanvas(bitmap);
                     canvas.Clear(SKColors.White);
 
-                    using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
+                    using var paint = new SKPaint { Color = brandingColor, IsAntialias = true };
 
-                    // Top text — plain human-readable code
+                    // Top text — plain human-readable code (black, B/W label)
                     float topTextWidth = topFont.MeasureText(input);
                     canvas.DrawText(
                         input,

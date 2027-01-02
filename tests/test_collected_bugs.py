@@ -34,9 +34,9 @@ class CollectedBugs(unittest.TestCase):
         s = read("QrSortable/Components/CoreFeatures/Settings/ViewModels/SettingViewModel.cs")
         self.assertGreaterEqual(s.count("DisplayToast"), 3)
     def test_version(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.7</ApplicationDisplayVersion>",
+        self.assertIn("<ApplicationDisplayVersion>2.0.8</ApplicationDisplayVersion>",
                       read("QrSortable/QrSortable.csproj"))
-        self.assertIn("<ApplicationVersion>24</ApplicationVersion>",
+        self.assertIn("<ApplicationVersion>25</ApplicationVersion>",
                       read("QrSortable/QrSortable.csproj"))
 
 if __name__ == "__main__":

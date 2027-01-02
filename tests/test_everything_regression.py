@@ -85,10 +85,10 @@ class FeedbackUi(unittest.TestCase):
 
 class VersionSigning(unittest.TestCase):
     def test_version_consistent(self):
-        self.assertIn("2.0.7", read("QrSortable/QrSortable.csproj"))
-        self.assertIn('android:versionCode="24"',
+        self.assertIn("2.0.8", read("QrSortable/QrSortable.csproj"))
+        self.assertIn('android:versionCode="25"',
                       read("QrSortable/Platforms/Android/AndroidManifest.xml"))
-        self.assertIn("<string>24</string>", read("QrSortable/Platforms/iOS/Info.plist"))
+        self.assertIn("<string>25</string>", read("QrSortable/Platforms/iOS/Info.plist"))
         self.assertIn("com.danfe.qrsortable", read("QrSortable/QrSortable.csproj"))
     def test_no_shipped_secrets(self):
         self.assertFalse((R/"QrSortable/admin-sdk.json").exists())

@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
+namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -174,6 +174,9 @@
         [RelayCommand]
         private void ApplyColor(string hex)
         {
+            // Barcode labels are whole-label black-and-white: no colour
+            // choice applies in barcode mode.
+            if (SelectedCode == AppResources.CodeGeneratorViewModel_BarcodeText) { HexCode = "#000000"; return; }
             if (!string.IsNullOrWhiteSpace(hex)) HexCode = hex;
         }
 
@@ -181,7 +184,7 @@
         {
             if (!string.IsNullOrWhiteSpace(SelectedCode))
             {
-                if (SelectedCode == "QRcode")
+                if (SelectedCode == AppResources.CodeGeneratorViewModel_QRcodeText)
                 {
                     ColorVisible = true;
                     DemoImage = "qr_code_demo.png";
@@ -192,9 +195,13 @@
 
                     SelectedPage = "A4(12 code)";
                 }
-                else if (SelectedCode == "Barcode")
+                else if (SelectedCode == AppResources.CodeGeneratorViewModel_BarcodeText)
                 {
+                    // Barcode labels are whole-label black-and-white:
+                    // frame, code, tag, logo, qrsortable.com and bars are
+                    // all black, so the colour picker is hidden.
                     ColorVisible = false;
+                    HexCode = "#000000";
                     DemoImage = "bar_code_demo.png";
 
                     PageSelected.Clear();
@@ -258,7 +265,7 @@
             _product.CodeType = SelectedCode;
             _product.PageType = SelectedPage;
             _product.TagName = TagName;
-            _product.ColorHex = HexCode;
+            _product.ColorHex = SelectedCode == AppResources.CodeGeneratorViewModel_BarcodeText ? "#000000" : HexCode;
             _product.NumberOfPages = PageCount;
             _product.TotalPrice = PageCount * GetPriceEachPaper();
 

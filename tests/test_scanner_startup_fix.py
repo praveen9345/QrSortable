@@ -51,9 +51,9 @@ class FirstInstallFlow(unittest.TestCase):
         self.assertIn("sharedpref", read("QrSortable/Platforms/Android/Resources/xml/backup_rules.xml"))
         self.assertIn("cloud-backup", read("QrSortable/Platforms/Android/Resources/xml/data_extraction_rules.xml"))
     def test_version_bumped_for_upgrade_over_202(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.7</ApplicationDisplayVersion>",
+        self.assertIn("<ApplicationDisplayVersion>2.0.8</ApplicationDisplayVersion>",
                       read("QrSortable/QrSortable.csproj"))
-        self.assertIn('android:versionCode="24"',
+        self.assertIn('android:versionCode="25"',
                       read("QrSortable/Platforms/Android/AndroidManifest.xml"))
 
 if __name__ == "__main__":

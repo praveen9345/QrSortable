@@ -87,12 +87,12 @@ class MultiuserId(unittest.TestCase):
         self.assertEqual(fmt("QS-"+"AB"*16), "QS-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB-ABAB")
 
     def test_version_205_22_everywhere(self):
-        self.assertIn("<ApplicationDisplayVersion>2.0.7</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
-        self.assertIn("<ApplicationVersion>24</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
+        self.assertIn("<ApplicationDisplayVersion>2.0.8</ApplicationDisplayVersion>", read("QrSortable/QrSortable.csproj"))
+        self.assertIn("<ApplicationVersion>25</ApplicationVersion>", read("QrSortable/QrSortable.csproj"))
         man = read("QrSortable/Platforms/Android/AndroidManifest.xml")
-        self.assertIn('android:versionCode="24"', man); self.assertIn('android:versionName="2.0.7"', man)
+        self.assertIn('android:versionCode="25"', man); self.assertIn('android:versionName="2.0.8"', man)
         plist = read("QrSortable/Platforms/iOS/Info.plist")
-        self.assertIn("<string>2.0.7</string>", plist); self.assertIn("<string>24</string>", plist)
+        self.assertIn("<string>2.0.8</string>", plist); self.assertIn("<string>25</string>", plist)
 
 if __name__ == "__main__":
     unittest.main()

@@ -362,7 +362,7 @@
                         </Border>
                     </StackLayout>
 
-                    <!--  color presets (hidden together with the hex field for barcodes)  -->
+                    <!--  color presets — QR only; barcode labels are whole-label black-and-white, picker hidden  -->
                     <sug:ColorSwatchBar
                         Margin="0,-8,0,0"
                         Command="{Binding ApplyColorCommand}"

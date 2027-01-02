@@ -1,4 +1,4 @@
-﻿namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
+namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
@@ -662,9 +662,9 @@
                     byte[] pdf;
 
                     if (_product.PageType.Contains("A5"))
-                        pdf = await _pdfService.GenerateQrPdfA5Async(qrCodesCustom);
+                        pdf = await _pdfService.GenerateQrPdfA5Async(qrCodesCustom, _product.ColorHex);
                     else
-                        pdf = await _pdfService.GenerateQrPdfA4Async(qrCodesCustom);
+                        pdf = await _pdfService.GenerateQrPdfA4Async(qrCodesCustom, _product.ColorHex);
 
                     pdfBytes.Add(pdf);
                 }
@@ -673,15 +673,16 @@
                     var barCodesCustom = await _codeService.GenerateBarcodesAsync(
                         tag: _product.TagName,
                         noOfPage: _product.NumberOfPages,
-                        pageType: _product.PageType
+                        pageType: _product.PageType,
+                        hexColor: "#000000" // whole barcode label B/W
                     );
 
                     byte[] pdf;
 
                     if (_product.PageType.Contains("A5"))
-                        pdf = await _pdfService.GenerateBarcodePdfA5Async(barCodesCustom);
+                        pdf = await _pdfService.GenerateBarcodePdfA5Async(barCodesCustom, "#000000");
                     else
-                        pdf = await _pdfService.GenerateBarcodePdfA4Async(barCodesCustom);
+                        pdf = await _pdfService.GenerateBarcodePdfA4Async(barCodesCustom, "#000000");
 
                     pdfBytes.Add(pdf);
                 }
