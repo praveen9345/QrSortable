@@ -301,10 +301,28 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
             }
         });
 
-        // Website sync links (production routes only, so no 404 before the
-        // SEO guide page is deployed to production).
+        // Website sync links (production routes only, so no 404).
         public AsyncRelayCommand OpenGuideCommand => new AsyncRelayCommand(async () =>
-            await Browser.Default.OpenAsync("https://www.qrsortable.com/features/qr-code-generator-storage"));
+            await Browser.Default.OpenAsync(ReviewsService.GuideUrl));
+
+        // In-app reviews display via public proxy (emails stripped).
+        public System.Collections.ObjectModel.ObservableCollection<AppReview> Reviews { get; } = new();
+
+        [CommunityToolkit.Mvvm.ComponentModel.ObservableProperty]
+        private bool _isLoadingReviews = false;
+
+        public AsyncRelayCommand LoadReviewsCommand => new AsyncRelayCommand(async () =>
+        {
+            if (IsLoadingReviews) return;
+            IsLoadingReviews = true;
+            try
+            {
+                var reviews = await ReviewsService.FetchAsync();
+                Reviews.Clear();
+                foreach (var review in reviews.Take(20)) Reviews.Add(review);
+            }
+            finally { IsLoadingReviews = false; }
+        });
 
         public AsyncRelayCommand OpenReviewsCommand => new AsyncRelayCommand(async () =>
             await Browser.Default.OpenAsync("https://www.qrsortable.com/app-feedback"));

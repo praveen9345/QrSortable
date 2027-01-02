@@ -1973,5 +1973,9 @@ namespace QrSortable.Components.UiFunctionality.Localization
                 return ResourceManager.GetString("HelpViewModel_ContactText", resourceCulture);
             }
         }
+        public static string PaymentShipmentViewModel_VoucherAppliedText
+        {
+            get { return ResourceManager.GetString("PaymentShipmentViewModel_VoucherAppliedText", resourceCulture); }
+        }
     }
 }

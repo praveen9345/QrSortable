@@ -184,6 +184,27 @@
                         FontSize="16"
                         Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[CodeGeneratorViewModel_ReviewsText]}"
                         TextColor="{StaticResource Primary}" />
+                    <Button
+                        Margin="20,0,20,10"
+                        BackgroundColor="Transparent"
+                        Command="{Binding LoadReviewsCommand}"
+                        FontSize="16"
+                        Text="★"
+                        TextColor="{StaticResource Primary}" />
+                    <CollectionView
+                        Margin="20,0,20,20"
+                        ItemsSource="{Binding Reviews}">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <VerticalStackLayout Margin="0,0,0,12" Spacing="2">
+                                    <Label FontAttributes="Bold" Text="{Binding Name}" TextColor="{StaticResource White}" />
+                                    <Label Text="{Binding Stars}" TextColor="{StaticResource Primary}" />
+                                    <Label Text="{Binding Comment}" TextColor="{StaticResource White}" />
+                                    <Label FontSize="12" Text="{Binding Date}" TextColor="{StaticResource White}" />
+                                </VerticalStackLayout>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
 
                 </VerticalStackLayout>
 

@@ -12,6 +12,7 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
     using QrSortable.Components.CoreFeatures.DataManagement.Backend.Helper;
     using QrSortable.Components.CoreFeatures.DataManagement.General;
     using QrSortable.Components.CoreFeatures.DataManagement.General.Models;
+    using QrSortable.Components.CoreFeatures.OrdersPayments;
     using QrSortable.Components.CoreFeatures.OrdersPayments.Constants;
     using QrSortable.Components.CoreFeatures.OrdersPayments.Views;
     using QrSortable.Components.PlatformUtils;
@@ -260,16 +261,37 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
                 .Substring(0, Math.Min(32, new string((raw ?? string.Empty).Trim().ToUpperInvariant()
                     .Where(c => char.IsLetterOrDigit(c) || c == '-').ToArray()).Length));
 
-        public RelayCommand ApplyVoucherCommand => new RelayCommand(() =>
+        [ObservableProperty]
+        private decimal _voucherDiscountEur = 0m;
+
+        public AsyncRelayCommand ApplyVoucherCommand => new AsyncRelayCommand(async () =>
         {
-            VoucherCode = NormalizeVoucherCode(VoucherCode);
+            VoucherCode = VoucherService.Normalize(VoucherCode);
+            VoucherDiscountEur = 0m;
             if (string.IsNullOrWhiteSpace(VoucherCode))
             {
                 VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherInvalidText;
                 return;
             }
             Preferences.Set("qrs_voucher_code", VoucherCode);
-            VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherSavedText;
+            decimal subtotal = _product?.TotalPrice ?? 0m;
+            var result = await VoucherService.ValidateAsync(
+                VoucherCode, _product?.CodeType, 1, subtotal);
+            if (result.Valid)
+            {
+                // Only server-validated discount is ever shown/applied.
+                VoucherDiscountEur = result.DiscountEur;
+                VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherAppliedText;
+            }
+            else if (result.Reason == "unavailable")
+            {
+                VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherSavedText;
+            }
+            else
+            {
+                VoucherMessage = AppResources.PaymentShipmentViewModel_VoucherInvalidText;
+            }
+            UpdateTotalAmount();
         });
 
         public AsyncRelayCommand PaymentByCardCommand => new AsyncRelayCommand(async () =>
@@ -290,7 +312,7 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
 
             try
             {
-                decimal grandTotalEur = _product.TotalPrice + DetermineShippingCost();
+                decimal grandTotalEur = Math.Max(0m, _product.TotalPrice - VoucherDiscountEur) + DetermineShippingCost();
 
                 var result = await _mollieService.CreatePaymentAsync(
                     grandTotalEur,
@@ -412,7 +434,7 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
                 ? AppResources.PaymentShipmentViewModel_FreeText
                 : $"{symbol}{shippingConverted:F0}";
 
-            decimal grandTotal = subtotalConverted + shippingConverted;
+            decimal grandTotal = Math.Max(0m, subtotalConverted - VoucherDiscountEur * rate) + shippingConverted;
             TotalAmount = $"{symbol}{grandTotal:F0}";
         }
 
@@ -589,7 +611,7 @@ namespace QrSortable.Components.CoreFeatures.OrdersPayments.ViewModels
                     return true;
                 }
 
-                decimal grandTotalEur = _product.TotalPrice + DetermineShippingCost();
+                decimal grandTotalEur = Math.Max(0m, _product.TotalPrice - VoucherDiscountEur) + DetermineShippingCost();
 
                 var orderedItem = new YoursOrderData
                 {

@@ -858,4 +858,5 @@
   <data name="MenuViewModel_ShareTitle" xml:space="preserve">
     <value>Compartir nuestra aplicación</value>
   </data>
+  <data name="PaymentShipmentViewModel_VoucherAppliedText" xml:space="preserve"><value>Código aplicado.</value></data>
 </root>
