@@ -494,6 +494,18 @@
                         </Button.Shadow>
                     </Button>
 
+                    <Button
+                        Margin="20,0,20,20"
+                        BackgroundColor="Transparent"
+                        BorderColor="{StaticResource Primary}"
+                        BorderWidth="2"
+                        Command="{Binding DownloadFreeSampleCommand}"
+                        CornerRadius="10"
+                        FontAttributes="Bold"
+                        FontSize="18"
+                        Text="{Binding Source={x:Static localization:LocalizationService.Instance}, Path=[CodeGeneratorViewModel_FreeSampleText]}"
+                        TextColor="{StaticResource Primary}" />
+
                 </VerticalStackLayout>
             </ScrollView>
         </Grid>

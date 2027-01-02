@@ -70,6 +70,29 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator
             GeneratePdfAsync(barcodes, A5PageWidthMm, A5PageHeightMm, A5CellWidthMm, A5CellHeightMm,
                 A5TopMarginMm, cols: 2, perPage: 6, "#000000");
 
+        public Task<byte[]> GenerateSamplePdfAsync(List<ImageSource> qrcodes, List<ImageSource> barcodes,
+            string pageType = "A4", string hexColor = "#000000")
+        {
+            bool a5 = !string.IsNullOrWhiteSpace(pageType) &&
+                      pageType.Contains("A5", StringComparison.OrdinalIgnoreCase);
+            return Task.Run(() =>
+            {
+                using var document = new PdfDocument();
+                // QR page in selected colour, then barcode page forced B/W.
+                AddPages(document, qrcodes,
+                    a5 ? A5PageWidthMm : PageWidthMm, a5 ? A5PageHeightMm : PageHeightMm,
+                    a5 ? A5CellWidthMm : CellWidthMm, a5 ? A5CellHeightMm : CellHeightMm,
+                    a5 ? A5TopMarginMm : TopMarginMm, a5 ? 2 : 3, a5 ? 6 : 12, hexColor, sample: true);
+                AddPages(document, barcodes,
+                    a5 ? A5PageWidthMm : PageWidthMm, a5 ? A5PageHeightMm : PageHeightMm,
+                    a5 ? A5CellWidthMm : CellWidthMm, a5 ? A5CellHeightMm : CellHeightMm,
+                    a5 ? A5TopMarginMm : TopMarginMm, a5 ? 2 : 3, a5 ? 6 : 12, "#000000", sample: true);
+                using var ms = new MemoryStream();
+                document.Save(ms);
+                return ms.ToArray();
+            });
+        }
+
         // ────────────────────────────────────────────────────────────────────
         //  Shared layout for QR and barcode, A4 and A5.
         // ────────────────────────────────────────────────────────────────────
@@ -82,6 +105,21 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator
             return Task.Run(() =>
             {
                 using var document = new PdfDocument();
+                AddPages(document, codes, pageWidthMm, pageHeightMm, cellWidthMm,
+                    cellHeightMm, topMarginMm, cols, perPage, hexColor, sample: false);
+                using var ms = new MemoryStream();
+                document.Save(ms);
+                return ms.ToArray();
+            });
+        }
+
+        private static void AddPages(
+            PdfDocument document, List<ImageSource> codes,
+            double pageWidthMm, double pageHeightMm,
+            double cellWidthMm, double cellHeightMm, double topMarginMm,
+            int cols, int perPage, string hexColor, bool sample)
+        {
+            {
 
                 double cellW = Mm(cellWidthMm);
                 double cellH = Mm(cellHeightMm);
@@ -106,12 +144,18 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator
 
                         DrawBrandedLabel(gfx, img, cellX, cellY, cellW, cellH, brandColor);
                     }
-                }
 
-                using var ms = new MemoryStream();
-                document.Save(ms);
-                return ms.ToArray();
-            });
+                    if (sample) DrawSampleHeader(gfx, pageWidthMm, topMarginMm);
+                }
+            }
+        }
+
+        /// <summary>Clearly mark free sample sheets in the top white strip.</summary>
+        private static void DrawSampleHeader(XGraphics gfx, double pageWidthMm, double topMarginMm)
+        {
+            var font = new XFont("OpenSans", 14, XFontStyle.Bold);
+            gfx.DrawString("SAMPLE", font, XBrushes.Red,
+                new XRect(0, 0, Mm(pageWidthMm), Mm(topMarginMm)), XStringFormats.Center);
         }
 
         private static void DrawBrandedLabel(

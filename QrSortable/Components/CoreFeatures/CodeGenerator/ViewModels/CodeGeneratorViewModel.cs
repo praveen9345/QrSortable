@@ -2,6 +2,7 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
 {
     using CommunityToolkit.Mvvm.ComponentModel;
     using CommunityToolkit.Mvvm.Input;
+    using QrSortable.Components.CoreFeatures.CodeGenerator;
     using QrSortable.Components.CoreFeatures.CodeGenerator.Models;
     using QrSortable.Components.CoreFeatures.DataManagement.General;
     using QrSortable.Components.CoreFeatures.OrdersPayments.Views;
@@ -21,6 +22,10 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
         private readonly ISharedMethodService _sharedMethodService;
 
         private readonly IToastService _toastService;
+
+        private readonly ICodeGeneratorService _codeGeneratorService;
+
+        private readonly IPdfGeneratorService _pdfGeneratorService;
 
         private const int _priceEachA4Paper = 3;
         private const int _priceEachA5Paper = 2;
@@ -42,13 +47,16 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
         ///     Initializes a new instance of the <see cref="CodeGeneratorViewModel" />.
         /// </summary>
         public CodeGeneratorViewModel(IGeneralInformationManager generalInformationManager,
-            ISharedMethodService sharedMethodService, IToastService toastService)
+            ISharedMethodService sharedMethodService, IToastService toastService,
+            ICodeGeneratorService codeGeneratorService, IPdfGeneratorService pdfGeneratorService)
         {
             IsBackNavigationEnabled = true;
 
             _generalInformationManager = generalInformationManager;
             _sharedMethodService = sharedMethodService;
             _toastService = toastService;
+            _codeGeneratorService = codeGeneratorService;
+            _pdfGeneratorService = pdfGeneratorService;
 
             PageSelected = new ObservableCollection<string>
             {
@@ -243,6 +251,54 @@ namespace QrSortable.Components.CoreFeatures.CodeGenerator.ViewModels
 
             PageCount++;
             TotalAmount = (PageCount * GetPriceEachPaper()).ToString() + _currencySymbol;
+        });
+
+        [ObservableProperty]
+        private bool _isDownloadingSample;
+
+        /// <summary>
+        /// Free sample PDF download/share: framed QR labels in the selected
+        /// colour plus whole-label black-and-white barcode labels, clearly
+        /// marked SAMPLE, for the selected A4/A5 page. Fully offline; no
+        /// payment, subscription, backend, database or identity change, so
+        /// existing users' data and labels are untouched.
+        /// </summary>
+        public AsyncRelayCommand DownloadFreeSampleCommand => new AsyncRelayCommand(async () =>
+        {
+            if (IsDownloadingSample) return;
+            IsDownloadingSample = true;
+            try
+            {
+                bool isA5 = !string.IsNullOrWhiteSpace(SelectedPage) && SelectedPage.Contains("A5");
+                string pageType = isA5 ? "A5" : "A4";
+                string qrColor = string.IsNullOrWhiteSpace(HexCode) ? "#000000" : HexCode;
+
+                var qrCodes = await _codeGeneratorService.GenerateQrCodesAsync(
+                    tag: "SAMPLE", noOfPage: 1, hexColor: qrColor, pageType: pageType);
+                var barCodes = await _codeGeneratorService.GenerateBarcodesAsync(
+                    tag: "SAMPLE", noOfPage: 1, pageType: pageType, hexColor: "#000000");
+
+                byte[] pdf = await _pdfGeneratorService.GenerateSamplePdfAsync(
+                    qrCodes, barCodes, pageType, qrColor);
+
+                string filePath = Path.Combine(FileSystem.CacheDirectory,
+                    $"QrSortable-Free-Sample-{pageType}.pdf");
+                await File.WriteAllBytesAsync(filePath, pdf);
+
+                await Share.Default.RequestAsync(new ShareFileRequest
+                {
+                    Title = AppResources.CodeGeneratorViewModel_FreeSampleText,
+                    File = new ShareFile(filePath)
+                });
+            }
+            catch (Exception)
+            {
+                await _toastService.DisplayToast(AppResources.CodeGeneratorViewModel_FreeSampleErrorText);
+            }
+            finally
+            {
+                IsDownloadingSample = false;
+            }
         });
 
         public AsyncRelayCommand BuyNowCommand => new AsyncRelayCommand(async () =>

@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -227,6 +227,12 @@
   </data>
   <data name="CodeGeneratorViewModel_BuyText" xml:space="preserve">
     <value>Acheter maintenant</value>
+  </data>
+  <data name="CodeGeneratorViewModel_FreeSampleText" xml:space="preserve">
+    <value>Télécharger l'échantillon PDF gratuit</value>
+  </data>
+  <data name="CodeGeneratorViewModel_FreeSampleErrorText" xml:space="preserve">
+    <value>Impossible de créer l'échantillon PDF gratuit. Veuillez réessayer.</value>
   </data>
   <data name="CodeGeneratorViewModel_MissingTitle" xml:space="preserve">
     <value>Sélection manquante</value>

@@ -214,7 +214,7 @@ class RoutingAndCompat(unittest.TestCase):
         self.assertEqual(PDF.count("GeneratePdfAsync("), 5)  # 4 calls + definition
 
     def test_optional_color_keeps_old_call_sites_compiling(self):
-        self.assertEqual(IPDF.count('string hexColor = "#000000"'), 4)
+        self.assertEqual(IPDF.count('string hexColor = "#000000"'), 5)  # 4 paid + free sample
         self.assertIn('string hexColor = "#000000"', ICODE)
 
     def test_brace_balance_edited_files(self):
